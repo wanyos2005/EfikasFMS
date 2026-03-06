@@ -1,0 +1,308 @@
+package shifts
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog/log"
+
+	"fuel-erp/internal/middleware"
+	"fuel-erp/internal/response"
+)
+
+type Handler struct {
+	repo *Repository
+}
+
+func NewHandler(repo *Repository) *Handler {
+	return &Handler{repo: repo}
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+func clientIP(r *http.Request) string {
+	if ip := r.Header.Get("X-Real-IP"); ip != "" {
+		return ip
+	}
+	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+		return strings.Split(fwd, ",")[0]
+	}
+	return r.RemoteAddr
+}
+
+// ─── Open shift ───────────────────────────────────────────────────────────────
+
+func (h *Handler) OpenShift(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	stationID := claims.StationID
+	if stationID == "" {
+		response.Error(w, http.StatusBadRequest, "no station associated with this session")
+		return
+	}
+
+	var req OpenShiftReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	shift, err := h.repo.OpenShift(r.Context(), tenant, stationID, claims.UserID, req)
+	if err != nil {
+		if errors.Is(err, ErrShiftAlreadyOpen) {
+			response.Error(w, http.StatusConflict, "a shift is already open for this station")
+			return
+		}
+		log.Error().Err(err).Str("tenant", tenant).Str("stationID", stationID).Msg("open shift")
+		response.Error(w, http.StatusInternalServerError, "failed to open shift")
+		return
+	}
+
+	response.JSON(w, http.StatusCreated, shift)
+}
+
+// ─── Get shift ────────────────────────────────────────────────────────────────
+
+func (h *Handler) GetShift(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "shiftID")
+
+	shift, err := h.repo.GetShift(r.Context(), tenant, id)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("get shift")
+		response.Error(w, http.StatusInternalServerError, "failed to get shift")
+		return
+	}
+	if shift == nil {
+		response.Error(w, http.StatusNotFound, "shift not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, shift)
+}
+
+// ─── List shifts ──────────────────────────────────────────────────────────────
+
+func (h *Handler) ListShifts(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+
+	f := ListFilter{
+		StationID: r.URL.Query().Get("station_id"),
+		Status:    ShiftStatus(r.URL.Query().Get("status")),
+	}
+
+	shifts, err := h.repo.ListShifts(r.Context(), tenant, f)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Msg("list shifts")
+		response.Error(w, http.StatusInternalServerError, "failed to list shifts")
+		return
+	}
+	response.JSON(w, http.StatusOK, shifts)
+}
+
+// ─── Close shift ──────────────────────────────────────────────────────────────
+
+func (h *Handler) CloseShift(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "shiftID")
+
+	var req CloseShiftReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	shift, err := h.repo.CloseShift(r.Context(), tenant, id, req)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("close shift")
+		response.Error(w, http.StatusInternalServerError, "failed to close shift")
+		return
+	}
+	if shift == nil {
+		response.Error(w, http.StatusNotFound, "shift not found or already closed")
+		return
+	}
+	response.JSON(w, http.StatusOK, shift)
+}
+
+// ─── Reopen shift ─────────────────────────────────────────────────────────────
+
+func (h *Handler) ReopenShift(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "shiftID")
+
+	shift, err := h.repo.ReopenShift(r.Context(), tenant, id)
+	if err != nil {
+		if errors.Is(err, ErrShiftAlreadyOpen) {
+			response.Error(w, http.StatusConflict, "another shift is already open for this station")
+			return
+		}
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("reopen shift")
+		response.Error(w, http.StatusInternalServerError, "failed to reopen shift")
+		return
+	}
+	if shift == nil {
+		response.Error(w, http.StatusNotFound, "shift not found or already open")
+		return
+	}
+	response.JSON(w, http.StatusOK, shift)
+}
+
+// ─── Shift Templates ──────────────────────────────────────────────────────────
+
+// CreateTemplate  POST /shift-templates
+func (h *Handler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req CreateTemplateReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.StationID == "" || req.Name == "" || req.StartTime == "" || req.EndTime == "" {
+		response.Error(w, http.StatusBadRequest, "station_id, name, start_time and end_time are required")
+		return
+	}
+
+	tmpl, err := h.repo.CreateTemplate(r.Context(), tenant, claims.UserID, req)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Msg("create shift template")
+		response.Error(w, http.StatusInternalServerError, "failed to create template")
+		return
+	}
+	response.JSON(w, http.StatusCreated, tmpl)
+}
+
+// ListTemplates  GET /shift-templates?station_id=X
+func (h *Handler) ListTemplates(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	stationID := r.URL.Query().Get("station_id")
+
+	list, err := h.repo.ListTemplates(r.Context(), tenant, stationID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Msg("list shift templates")
+		response.Error(w, http.StatusInternalServerError, "failed to list templates")
+		return
+	}
+	response.JSON(w, http.StatusOK, list)
+}
+
+// GetTemplate  GET /shift-templates/{templateID}
+func (h *Handler) GetTemplate(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "templateID")
+
+	tmpl, err := h.repo.GetTemplate(r.Context(), tenant, id)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("get shift template")
+		response.Error(w, http.StatusInternalServerError, "failed to get template")
+		return
+	}
+	if tmpl == nil {
+		response.Error(w, http.StatusNotFound, "template not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, tmpl)
+}
+
+// UpdateTemplate  PATCH /shift-templates/{templateID}
+func (h *Handler) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "templateID")
+
+	var req UpdateTemplateReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	tmpl, err := h.repo.UpdateTemplate(r.Context(), tenant, id, req)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("update shift template")
+		response.Error(w, http.StatusInternalServerError, "failed to update template")
+		return
+	}
+	if tmpl == nil {
+		response.Error(w, http.StatusNotFound, "template not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, tmpl)
+}
+
+// DeleteTemplate  DELETE /shift-templates/{templateID}
+func (h *Handler) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "templateID")
+
+	if err := h.repo.DeleteTemplate(r.Context(), tenant, id); err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("delete shift template")
+		response.Error(w, http.StatusInternalServerError, "failed to delete template")
+		return
+	}
+	response.JSON(w, http.StatusOK, map[string]string{"message": "template deactivated"})
+}
+
+// ─── Nozzle Assignments ───────────────────────────────────────────────────────
+
+// AssignPump  POST /shifts/{shiftID}/assignments
+func (h *Handler) AssignPump(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	var req AssignPumpReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.PumpID == "" || req.CashierID == "" {
+		response.Error(w, http.StatusBadRequest, "pump_id and cashier_id are required")
+		return
+	}
+
+	a, err := h.repo.AssignPump(r.Context(), tenant, shiftID, req)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("assign pump")
+		response.Error(w, http.StatusInternalServerError, "failed to assign pump")
+		return
+	}
+	response.JSON(w, http.StatusCreated, a)
+}
+
+// ListAssignments  GET /shifts/{shiftID}/assignments
+func (h *Handler) ListAssignments(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	list, err := h.repo.ListAssignments(r.Context(), tenant, shiftID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("list assignments")
+		response.Error(w, http.StatusInternalServerError, "failed to list assignments")
+		return
+	}
+	response.JSON(w, http.StatusOK, list)
+}
+
+// RemoveAssignment  DELETE /shifts/{shiftID}/assignments/{assignID}
+func (h *Handler) RemoveAssignment(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "assignID")
+
+	if err := h.repo.RemoveAssignment(r.Context(), tenant, id); err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("remove assignment")
+		response.Error(w, http.StatusInternalServerError, "failed to remove assignment")
+		return
+	}
+	response.JSON(w, http.StatusOK, map[string]string{"message": "assignment removed"})
+}

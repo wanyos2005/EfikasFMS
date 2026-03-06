@@ -1,0 +1,32 @@
+Here's the full agreed stack, clean and ready to go.
+
+Backend
+Go (Golang) — core API engine. All business logic, transaction processing, background job workers (running as goroutines inside the same Go container, not a separate service).
+Deployment
+Azure Container Apps — serverless, consumption-based. Two containers total:
+
+Container 1: Go API (1–2 replicas, scales automatically)
+Container 2: Redis (always-on, single instance)
+
+Database
+Azure Database for PostgreSQL — Flexible Server — Burstable B2s tier to start. Schema-per-tenant for multi-tenancy. Add pgaudit extension from day one for financial audit logging.
+Cache & Async Jobs
+Redis (containerised) — caching + Redis Streams for background job queue. No separate message broker needed.
+Identity & Auth
+Azure Entra ID — for manager-level accounts and SSO. PIN-based auth handled internally for cashier/attendant POS logins.
+Secrets
+Azure Key Vault — all credentials, connection strings, and API keys. No secrets in code or environment variables.
+File Storage
+Azure Blob Storage — reports, invoices, backups, exported files.
+Container Registry
+Azure Container Registry (Basic) — stores your Go and Redis images.
+SMS Alerts
+Africa's Talking API — for Kenyan SMS delivery on critical alerts.
+Email Alerts
+SendGrid or Azure Communication Services — for management-level email notifications.
+
+Cost at 20 Stations (Production)
+Without Redis & async~$66 – $83/monthWith containerised Redis + Redis Streams~$81 – $108/month
+
+One Architectural Decision to Make Before Writing Code
+Add a source field (manual / controller) to every meter reading and POS transaction record from day one. This costs nothing now and makes Phase 3 hardware integration a data source swap rather than a rebuild.

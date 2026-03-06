@@ -1,0 +1,17 @@
+# Environment
+.env
+
+# Binaries
+fuel-erp
+*.exe
+
+# Go build cache
+/vendor/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

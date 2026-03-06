@@ -1,0 +1,557 @@
+FUEL STATION ERP
+Multi-Tenant, Multi-Station Platform
+Comprehensive Product Development Plan
+Version 1.0  |  Confidential
+About This Document
+This document is the single source of truth for the Fuel Station ERP product. It defines every feature across all three development phases, the dependencies between features, and the acceptance criteria that must be met before a feature is considered complete. It is intended to be used by developers, product owners, and stakeholders throughout the entire lifecycle of the application — from the first line of code to full enterprise scale.
+Features are sequenced so that each module builds on a stable foundation provided by the previous one. No module in Phase 2 should be started until all Phase 1 modules are complete and tested. Similarly, Phase 3 presupposes a fully stable Phase 2 system with at least one production tenant.
+Phase Overview
+Phase
+Name
+Target
+Primary Goal
+Modules
+Phase 1
+Foundation
+0–20 stations (pilot)
+Core operations: shift, POS, stock, users, reports
+9 modules
+Phase 2
+Business Layer
+20–100 stations
+Fleet accounts, full reconciliation, financial management
+7 modules
+Phase 3
+Scale & Intelligence
+100+ stations
+Analytics, hardware integration, mobile, SaaS administration
+6 modules
+PHASE 1 — FOUNDATION
+Core operations platform · 0–20 stations · Estimated build time: 
+Phase 1 establishes every operational capability that a fuel station needs on day one. The modules in this phase are deliberately ordered: Organisation and User Management must exist before anything else can function, as every other module relies on the tenant context and user identity they provide. Shift Management is the second dependency — almost all financial data is recorded at shift level. POS, Pump Management, and Inventory are then built on top of a working shift. Pricing, Reporting, Notifications, and Audit complete the phase.
+Module 1.1: Organisation, Branch & Station Management
+Purpose: 
+Establish the multi-tenant data hierarchy. Every record in the system belongs to a node in this tree: Organisation → Branch → Station → Pump → Nozzle. This module must be built and tested before any other module is started.
+Features:
+Create and manage organisations (top-level tenants)
+Create and manage branches within an organisation
+Create and manage stations within a branch
+Define the pump and nozzle tree per station — including fuel product assignment per nozzle (PMS, AGO, DPK)
+Station profile: physical address, GPS coordinates, operating licence number, contact details, operating hours
+Activate and deactivate stations, pumps, and nozzles without data loss
+Station-level configuration: currency, VAT rate, receipt header/footer text, receipt numbering format
+Audit log of all structural changes — who created, modified, or deactivated any node in the hierarchy
+Tenant isolation enforced at data layer — no query may return data outside the requesting tenant's scope
+Acceptance Criteria:
+A super admin can create an organisation, add two branches, add two stations per branch, and assign pumps and nozzles — all without leaving the management interface
+Deactivating a pump marks it offline; it no longer appears in POS pump selection but its historical records remain intact
+A user in Organisation A cannot query, view, or reference any data belonging to Organisation B under any circumstance
+Module 1.2: User Management & Access Control
+Purpose: 
+Define who can do what, at which level of the hierarchy. Security and role enforcement are not optional features — they are foundational infrastructure that every other module depends on.
+Features:
+System roles: Super Admin, Organisation Admin, Branch Manager, Station Manager, Cashier/Attendant, Auditor (read-only)
+Role assignment scoped to hierarchy level — a Branch Manager role only grants access within their assigned branch
+User creation with profile: name, phone number, email, employee ID, assigned station(s), role
+PIN-based login for cashiers and attendants at the POS terminal (4–6 digit PIN, faster than passwords)
+Password-based login for managers and above
+Enforce strong password policy for manager-level accounts
+Multi-session control — optionally restrict a user to one active session at a time
+Account lockout after configurable number of failed login attempts
+Force password/PIN reset on first login
+Session expiry — configurable per role (e.g. cashier sessions expire after 12 hours)
+Restrict cashier accounts to only the station(s) they are assigned to
+User activity log — every login, logout, and action recorded with timestamp and IP
+Deactivate user accounts without deletion; deactivated accounts cannot log in
+Role change log — full history of every role assignment and removal with authoriser
+Dependencies:
+Module 1.1 must be complete — users are assigned to nodes in the hierarchy
+Acceptance Criteria:
+A Station Manager cannot access branch-level financial summaries
+A Cashier cannot view shift records belonging to other attendants
+An Organisation Admin can see all branches and stations within their organisation but nothing outside it
+A deactivated user attempting to log in receives a clear rejection; their historical records remain in all reports
+Module 1.3: Shift Management
+Purpose: 
+Shifts are the primary unit of operational accountability at a fuel station. Every sale, cash record, meter reading, and stock movement is associated with a shift. Shift management must be operational before POS or any financial module can be used.
+Features:
+Open a shift: record attendant(s) on duty, opening cash float, opening meter reading per nozzle
+Support multiple attendants per shift
+Shift handover: outgoing attendant declares closing float and closing meter readings; incoming attendant confirms receipt
+Close a shift: record closing meter readings per nozzle, closing cash, total cash sales declared
+System-calculated shift summary on close: expected cash vs. declared cash, variance flagged
+Variance threshold configuration — set acceptable overage/shortage per station; alert if exceeded
+Block shift closure if critical fields are incomplete (e.g. closing meter readings not entered)
+Reopen a closed shift with Branch Manager authorisation — full audit trail of who reopened and why
+Mid-shift supervisor override capability with mandatory reason and audit entry
+Shift duration tracking — flag shifts that have been open beyond a configurable maximum duration
+Shift history per attendant — full list of all past shifts, with variance summary
+Shift status: Draft (opened, in progress), Closed (reconciled), Disputed (flagged for review)
+Dependencies:
+Module 1.1 (station hierarchy)
+Module 1.2 (user roles — only assigned attendants can open a shift)
+Acceptance Criteria:
+Opening a shift without entering all required opening meter readings is blocked
+Closing a shift auto-calculates and displays variance immediately
+A variance above the configured threshold triggers a warning and requires manager acknowledgement before the shift can be closed
+A shift cannot be deleted — only closed or disputed
+Module 1.4: Pump & Meter Management
+Purpose: 
+Record and manage physical meter readings from fuel dispensers. In Phase 1, all readings are entered manually. Hardware integration with pump controllers is a Phase 3 feature. Accurate meter reading is the foundation of all sales calculations and wet stock reconciliation.
+Features:
+Record opening and closing totalizer readings per nozzle at shift start and end
+Volume dispensed calculation: closing totalizer minus opening totalizer = volume sold per nozzle per shift
+Cumulative meter rollover handling — when a totalizer resets to zero, the system detects and corrects the calculation
+Nozzle test reading log — record calibration test dips with technician name and date
+Pump downtime log — mark a pump/nozzle as out of service with reason, start time, and end time
+Meter discrepancy alert — flag when manual reading differs from system expectation by more than a configurable threshold
+Pump performance summary per shift — volume dispensed per nozzle
+Historical meter reading log per nozzle — every reading ever entered, with who entered it and when
+Dependencies:
+Module 1.1 (pumps and nozzles must exist)
+Module 1.3 (readings are recorded against an open shift)
+Acceptance Criteria:
+Volume dispensed is always calculated from meter readings, never from POS entries alone — these are reconciled against each other
+A meter rollover (e.g. from 999,999.99 to 0.00) is detected and handled correctly without producing a negative volume figure
+Pump downtime periods are excluded from performance calculations
+Module 1.5: Pricing Management
+Purpose: 
+Manage the pump price for every fuel product and all non-fuel items sold at the forecourt. Fuel prices are regulated and can change with little notice; the system must support scheduled price changes and enforce approval before any change takes effect.
+Features:
+Set pump selling price per product per nozzle
+Schedule a price change with a future effective date and time — price changes automatically at the scheduled moment
+Immediate price change option with mandatory manager authorisation
+Price change approval workflow: a Station Manager requests a change; a Branch Manager or Organisation Admin approves it
+Price change broadcast — apply an approved price change to all nozzles of the same product across a branch or entire organisation simultaneously
+Price change audit log: who requested, who approved, old price, new price, effective timestamp
+Cost price recording per product per delivery — enables margin calculation
+Non-fuel product price catalogue: lubricants, additives, accessories — prices managed per station
+Price history per product — full timeline of all price changes
+Dependencies:
+Module 1.1 (nozzles must exist)
+Module 1.2 (approval workflow requires role enforcement)
+Acceptance Criteria:
+A cashier cannot change a pump price under any circumstances
+A price change requested but not yet approved does not affect any active POS transaction
+A scheduled price change takes effect within 60 seconds of the scheduled time
+Module 1.6: Point of Sale (POS)
+Purpose: 
+The front-line transaction engine. Every fuel sale, lubes sale, and forecourt payment is recorded here. POS must be fast, simple, and tolerant of real-world conditions — attendants are often under pressure and make quick decisions.
+Features:
+Fuel sale by amount (customer pays a fixed amount, system calculates volume at current price)
+Fuel sale by volume (customer requests a specific number of litres)
+Full tank — record the nozzle was run until the vehicle tank was full; volume calculated from meter reading at shift end
+Non-fuel product sale: select item from product catalogue, enter quantity, calculate total
+Payment methods: Cash, M-Pesa (record reference number), Card (record reference number), Credit/Account (link to fleet account)
+Split payment: e.g. part cash, part M-Pesa
+Customer selection for credit/account sales — mandatory fleet account linkage
+Receipt generation and printing
+Receipt reprint by transaction ID
+Transaction void with mandatory manager authorisation and reason — voided transactions are never deleted, only marked void
+Drive-off recording: fuel dispensed but not paid, with vehicle registration and description
+Discount application at transaction level, requires manager authorisation above a configurable threshold
+POS displays current pump price prominently and updates immediately when a price change is applied
+POS locked to the active shift — no sales can be recorded outside a shift
+Transaction reference number generated for every sale
+Dependencies:
+Module 1.1 (nozzles must be assigned to products)
+Module 1.2 (POS access restricted to assigned cashiers)
+Module 1.3 (open shift required)
+Module 1.5 (prices must be configured)
+Acceptance Criteria:
+A sale cannot be posted if no shift is open
+A void requires a manager PIN or account authorisation — a cashier alone cannot void
+A drive-off record must capture at minimum the vehicle registration and nozzle used
+A credit sale cannot be posted if the linked account has exceeded its credit limit
+Module 1.7: Wet Stock & Inventory Management
+Purpose: 
+Manage fuel inventory from tank delivery to pump nozzle. This module tracks every litre that enters and leaves the tank and calculates the variance between theoretical and physical stock — the most important fraud-detection mechanism in a fuel business.
+Features:
+Tank configuration per station: tank ID, product type, total capacity (litres), safe fill level, dead stock level (unusable fuel below pump suction), reorder level
+Dip chart management: upload or manually configure the calibration table that converts a physical dip stick reading (in centimetres) to a volume in litres for each tank
+Record dip readings: at shift open, shift close, and on demand. System converts cm reading to litres using the dip chart
+Fuel delivery recording: supplier name, delivery order number, vehicle registration, dip reading before delivery, volume delivered per delivery note, dip reading after delivery, actual gain from dip difference
+Delivery variance: difference between delivery note volume and actual dip gain — flag discrepancies
+Theoretical stock calculation per product per shift: opening stock + deliveries − meter-based sales = theoretical closing stock
+Actual closing stock from dip reading
+Wet stock variance: theoretical minus actual. Positive variance = gain; negative variance = loss/shrinkage
+Variance threshold alerts: configurable acceptable variance percentage (typical industry threshold is 0.5% of throughput)
+Water dip recording — detect water contamination in tanks; record water level per dip
+Low stock alert: notify when a tank falls below the configured reorder level
+Stock movement log: every inflow (delivery) and outflow (sales) recorded with timestamps
+Delivery supplier management: maintain list of approved fuel suppliers
+Dependencies:
+Module 1.1 (tanks belong to stations)
+Module 1.3 (stock movements tied to shifts)
+Module 1.4 (meter-based sales feed into theoretical stock)
+Acceptance Criteria:
+Theoretical stock and actual stock are always calculated independently — the system must never allow one to overwrite the other
+A variance exceeding the threshold generates an alert and requires manager acknowledgement
+Water dip readings above zero trigger a water contamination alert
+Module 1.8: Operational Reporting (Phase 1)
+Purpose: 
+Provide the daily and shift-level reports that station managers and attendants need to run operations. All Phase 1 reports are operationally focused. Management and executive reporting is built in Phase 2.
+Features:
+Shift Report: per shift, per attendant — opening/closing meter readings, volume dispensed per nozzle, cash sales, non-cash sales, total expected cash, declared cash, variance
+Daily Sales Summary: per station — total volume and revenue per product, number of transactions, total cash collected
+Pump Performance Report: per nozzle per day — litres dispensed, revenue, number of transactions
+Cash Declaration Report: per shift — expected vs. declared per attendant, variance, bank deposit recorded
+Wet Stock Daily Report: per tank — opening stock, deliveries, meter-based sales, theoretical closing, actual closing (from dip), variance
+Delivery Log: all deliveries received at a station in a date range, with supplier and variance details
+Drive-Off Log: all unrecovered drive-offs with vehicle details and estimated value
+All reports filterable by station, date range, and product
+Export to PDF and Excel/CSV
+Dependencies:
+Modules 1.3–1.7 must be complete and producing data
+Module 1.2 (reports respect role-level access — a cashier cannot see reports outside their shift)
+Acceptance Criteria:
+All calculated figures in reports must match the source transaction records — no rounding or approximation
+PDF export renders correctly with the station name, date range, and page numbers in the header/footer
+A report with no data in the selected range displays a clear empty-state message rather than a blank or errored page
+Module 1.9: Notifications & Audit Log
+Purpose: 
+Proactive alerting keeps managers informed without requiring them to check the system constantly. The audit log is the system of record for all changes — it must be immutable and complete.
+Features:
+In-app notification centre: all alerts delivered to the relevant user's notification inbox
+SMS alerts via Africa's Talking API for critical events (low stock, large variance, overdue shift)
+Email alerts for management-level events (daily summary, credit limit warnings, overdue invoices)
+Alert types in Phase 1: low tank stock, wet stock variance exceeded threshold, shift not closed after configurable hours, price change applied, large single transaction above threshold, cash variance above acceptable level at shift close, failed login attempts, pump marked offline
+Notification preferences: per user, per alert type — choose in-app, SMS, email, or any combination
+Immutable audit log: every create, update, and delete operation records — entity type, entity ID, field changed, old value, new value, user, timestamp, IP address
+Audit log is write-only — no record can ever be modified or deleted by any user, including Super Admin
+Audit log search and filter: by user, entity type, date range, station
+Export audit log to CSV for regulatory inspection
+Dependencies:
+All Phase 1 modules (notifications are triggered by events in every module)
+Acceptance Criteria:
+An SMS alert for low stock is delivered within 2 minutes of the threshold being breached
+Attempting to modify or delete an audit log entry via any interface or API returns an error
+Every financial write operation (sale, void, price change, delivery) has a corresponding audit entry
+PHASE 2 — BUSINESS LAYER
+Fleet accounts, financial management, advanced reconciliation · 20–100 stations · Estimated build time: 3–5 months
+Phase 2 builds the financial and commercial intelligence on top of the stable operational core established in Phase 1. The modules here are oriented toward revenue management, customer relationship, and the financial reporting that business owners need to make decisions. Phase 2 also strengthens wet stock reconciliation with period-level analysis and introduces expense tracking, full P&L visibility per station, and the multi-station comparative reporting that is the core value proposition of the SaaS platform.
+Module 2.1: Fleet Account & Credit Customer Management
+Purpose: 
+Many fuel station revenues come from corporate fleet accounts operating on credit. This module manages the full lifecycle of a credit customer relationship, from account creation to invoice settlement.
+Features:
+Create and manage fleet accounts: company name, registered address, billing email, credit limit, billing cycle (weekly, bi-weekly, monthly)
+Assign vehicles to accounts: vehicle registration, make, model, fuel type, assigned driver
+Issue virtual authorisation codes or account PINs per vehicle — required at POS to post a credit sale
+Per-vehicle restrictions: maximum litres per transaction, maximum litres per day, authorised fuel product only
+Per-account restrictions: daily spend limit, maximum single transaction amount
+Account credit balance tracking: running balance updated in real time with every credit sale
+Credit limit breach: warn at 80% of limit, block new credit sales at 100% — unblocking requires Organisation Admin authorisation
+Invoice generation per billing cycle: list all transactions in the period, total amount due, VAT breakdown
+Record payments against invoices: full or partial payment, payment method, reference number
+Account statement: running balance of all transactions and payments in a date range
+Overdue invoice flagging: configurable number of days after invoice date before an account is flagged
+Account suspension: prevent new credit sales without deleting historical records
+Dependencies:
+Module 1.2 (role enforcement)
+Module 1.6 POS (credit sales are posted through POS and must link to this module)
+Acceptance Criteria:
+A cashier at POS can look up an account by company name or account code; they cannot create or modify account settings
+A credit sale posted above the account's available credit balance is rejected at POS
+An invoice is generated automatically at the end of each billing cycle with no manual intervention required
+Module 2.2: Cash & Expense Management
+Purpose: 
+Track all cash movements at station level beyond simple sales recording. This module covers petty cash, bank deposits, forecourt expenses, and the cash reconciliation that managers perform at the end of each day.
+Features:
+Petty cash fund per station: opening balance, authorisation limit per transaction
+Expense recording: category (generator fuel, maintenance, cleaning, utilities, sundry), amount, description, receipt reference, authorised by
+Petty cash replenishment request and approval workflow
+Bank deposit recording: amount deposited, bank name, deposit slip reference, date and time
+Daily cash reconciliation: total cash sales from POS + opening float − expenses − bank deposits = expected closing cash, compared to physical count
+Cash movement log: every cash in and cash out at station level, chronologically
+Expense category management: configurable expense categories per organisation
+Monthly expense summary per station per category
+Dependencies:
+Module 1.3 (shift context)
+Module 1.6 (cash sales from POS)
+Acceptance Criteria:
+An expense entry requires at minimum a category, amount, and authorising manager
+The daily cash reconciliation figure always matches the sum of its components — no manual override without audit trail
+Expense reports are available at station, branch, and organisation level
+Module 2.3: Advanced Wet Stock Reconciliation
+Purpose: 
+Extend Phase 1 wet stock tracking with period-level reconciliation, shrinkage analysis, and supplier performance tracking. This module turns raw stock data into actionable insight about losses, gains, and delivery accuracy.
+Features:
+Monthly wet stock reconciliation report per tank: total deliveries, total meter-based sales, theoretical closing, actual closing (from dips), absolute variance, variance as percentage of throughput
+Cumulative variance trending: chart variance percentage over time to detect deteriorating meter or tank calibration
+Shrinkage category analysis: estimated split between operational loss (evaporation, temperature), measurement error, and potential theft — based on configurable industry benchmarks
+Supplier delivery performance: per supplier, average delivery variance, number of short deliveries, total volume received vs. invoiced
+Tank calibration alert: flag tanks whose consistent variance pattern suggests the dip chart may need recalibration
+Period reconciliation lock: once a period is reconciled and approved by a manager, its figures are locked and cannot be altered
+Reconciliation approval workflow: Station Manager submits, Branch Manager approves
+Year-to-date shrinkage cost: variance in litres multiplied by cost price = estimated monetary value of stock losses
+Dependencies:
+Module 1.7 (Phase 1 wet stock must be complete)
+Module 1.5 (cost price from pricing module for monetary variance calculation)
+Acceptance Criteria:
+A locked reconciliation period cannot be modified even by Organisation Admin — only a Super Admin can unlock with full audit trail
+Cumulative variance trend data renders correctly even across months with zero deliveries
+Supplier performance figures reconcile exactly with delivery log totals from Module 1.7
+Module 2.4: Financial Management & Station P&L
+Purpose: 
+Provide a complete financial picture at station level. This module aggregates sales revenue, cost of goods, expenses, and outstanding credit to produce a Profit & Loss view that owners and branch managers can act on.
+Features:
+Revenue recognition per product: fuel revenue (volume × selling price), lubricants/accessories revenue, total revenue per period
+Cost of goods sold per product: volume sold × cost price from latest delivery
+Gross profit per product and per station
+Operating expenses per station (from Module 2.2)
+Net operating profit per station per period
+Outstanding debtors balance: total unpaid credit invoices per station
+Cash collected vs. revenue billed: track collection efficiency
+VAT tracking: sales VAT collected, input VAT on fuel deliveries, net VAT payable
+Accounting export: generate a structured journal entry file compatible with QuickBooks and Sage formats (CSV/Excel) covering sales, COGS, expenses, and VAT
+Financial period lock: once approved, a period's financials cannot be altered
+Dependencies:
+Modules 1.5, 1.6, 1.7, 2.1, 2.2
+Acceptance Criteria:
+Gross profit figures reconcile with revenue minus COGS — no unexplained rounding
+The accounting export file imports into QuickBooks without errors
+A locked financial period is completely read-only; any attempt to post a backdated transaction to a locked period is rejected
+Module 2.5: Management & Cross-Station Reporting
+Purpose: 
+Provide branch managers and organisation admins with the comparative, multi-station visibility that justifies the multi-tenant SaaS model. This is the reporting layer that makes the platform genuinely valuable to a business owner operating more than one station.
+Features:
+Cross-station sales comparison: revenue and volume per station per period, side by side
+Branch-level P&L: aggregate of all station P&Ls within a branch
+Organisation-level P&L: aggregate of all branches
+Station ranking: sort stations by revenue, volume, gross margin, or variance — configurable
+Product mix analysis: percentage split of PMS vs. AGO vs. DPK across stations and branches
+Top fleet customers by volume: across all stations the customer uses
+Attendant performance report: sales volume, cash variances, drive-offs per attendant, across date range
+Monthly throughput trend per station: 12-month rolling chart
+Wet stock variance comparison across stations: identify outlier stations
+All management reports filterable by branch, station, product, and date range
+Scheduled report delivery: configure a report to be emailed to a manager automatically on a daily, weekly, or monthly schedule
+Dependencies:
+All Phase 1 modules
+Modules 2.1–2.4
+Acceptance Criteria:
+A Branch Manager can only see stations within their branch; an Organisation Admin sees all
+Scheduled reports are delivered within 15 minutes of their scheduled time
+Cross-station totals exactly match the sum of individual station figures
+Module 2.6: Supplier & Purchase Order Management
+Purpose: 
+Formalise the procurement process for fuel and non-fuel items. Phase 1 records deliveries informally; Phase 2 introduces purchase orders, supplier contracts, and delivery matching.
+Features:
+Supplier master record: company name, contact, account number, approved products, contracted delivery lead time
+Create purchase orders per product per tank: quantity, requested delivery date, unit price
+Purchase order approval: Station Manager requests, Branch Manager approves
+Match incoming delivery (from Module 1.7) to an open purchase order: confirm volume, check price against PO, flag discrepancies
+Supplier invoice recording and matching to delivery
+Outstanding purchase orders report: orders placed but not yet delivered
+Supplier invoice aging: unpaid supplier invoices by age
+Delivery schedule calendar: view expected deliveries across all stations
+Dependencies:
+Module 1.7 (delivery recording)
+Module 1.2 (approval workflow)
+Acceptance Criteria:
+A delivery cannot be posted without matching to a purchase order or explicitly marking it as an unplanned delivery
+A price discrepancy between PO and delivery invoice generates an automatic alert to the Branch Manager
+Module 2.7: Enhanced Notifications & Alert Engine
+Purpose: 
+Expand the Phase 1 notification system with more alert types, configurable escalation, and better delivery reliability. 
+Features:
+Additional alert types: overdue fleet invoice, credit account payment received, purchase order delivered, monthly reconciliation due, scheduled report generated, new user created in the organisation
+Alert escalation: if a critical alert (e.g. shift not closed after 16 hours) is not acknowledged within a configurable window, escalate to the next management level
+Notification delivery retry: if an SMS or email fails to deliver, retry up to three times before marking as undelivered
+Notification delivery status tracking: see which alerts were delivered, opened, and acknowledged
+Alert suppression windows: disable certain alerts during known maintenance periods
+Alert digest option: batch non-urgent notifications into a single daily digest email rather than individual messages
+Dependencies:
+Module 1.9 (Phase 1 notification foundation must be complete)
+Acceptance Criteria:
+An escalation alert reaches the next management level within the configured window without manual intervention
+A failed SMS delivery is retried and logged; the final status (delivered/failed) is visible in the notification log
+PHASE 3 — SCALE & INTELLIGENCE
+Hardware integration, mobile, advanced analytics, SaaS administration · 100+ stations
+Phase 3 elevates the platform from a transactional system to a strategic business intelligence tool. It introduces direct hardware integration with fuel pump controllers (eliminating manual meter readings), a mobile application for station managers, AI-assisted anomaly detection in wet stock variance, a full SaaS administration console for managing the platform itself, and enterprise-grade reliability features including offline operation at the station level.
+Module 3.1: Pump Controller Hardware Integration
+Purpose: 
+Eliminate manual meter reading by integrating directly with fuel dispenser controllers. This is the single highest-value operational improvement that can be made to the platform — it removes human error from the most critical data input in the entire ERP.
+Features:
+Support for major pump controller protocols: Gilbarco Passport, Wayne Nucleus, Tokheim Premier — via TCP/IP or serial (RS-232/RS-485)
+Station-side Go agent: a lightweight background process installed on a local PC or Raspberry Pi at the station that polls the pump controller and forwards readings to the central API
+Real-time transaction data: the agent captures each fuel dispenser transaction as it completes — nozzle, volume, amount, timestamp
+Automatic meter reading reconciliation: system compares controller-reported volume with POS-entered volume; flag discrepancies automatically
+Shift open/close triggered by controller data — no manual meter entry required for integrated stations
+Fallback to manual entry if the agent goes offline — system detects agent disconnection and switches the station to manual mode with an alert
+Agent health dashboard: see the connection status and last heartbeat for every station agent
+Support for non-integrated stations alongside integrated ones within the same organisation
+Dependencies:
+All Phase 1 and 2 modules must be stable before hardware integration is introduced
+Acceptance Criteria:
+A dispenser transaction captured by the agent appears in the system within 30 seconds of physical completion
+When an agent goes offline, the station automatically reverts to manual entry mode and all subsequent entries are flagged as manual
+Controller-reported volume and POS-entered volume discrepancies above 0.5 litres trigger an automatic alert
+Module 3.2: Mobile Application — Station Manager
+Purpose: 
+Provide station managers and branch managers with a mobile interface for monitoring, approvals, and exception management. The mobile app is not a full ERP replica — it is an exception management and approval tool that allows managers to act without being at a desktop.
+Features:
+Dashboard: current shift status per station, tank levels, today's sales total — at a glance
+Push notifications for all critical alerts: low stock, variance exceeded, shift overdue, credit limit breach
+Shift approval and closure authorisation from mobile
+Price change approval from mobile
+Void authorisation from mobile — manager receives a request from the cashier; approves or rejects with reason
+Wet stock dip reading entry from mobile (for non-integrated stations)
+Fleet account quick view: account balance, recent transactions, overdue status
+Key reports on mobile: daily sales summary, shift report, stock level summary — readable on a small screen
+Offline mode for the mobile app: manager can view cached data and queue approvals when connectivity is poor; syncs when connection is restored
+Biometric login for the mobile app (fingerprint/face ID)
+Dependencies:
+All Phase 1 and 2 modules
+Module 3.1 optional — mobile works with or without hardware integration
+Acceptance Criteria:
+A manager receives and acts on a void authorisation request within the mobile app without needing to return to a desktop
+The mobile dashboard loads within 3 seconds on a standard 4G connection
+Mobile offline mode caches the last 24 hours of data and queues actions correctly
+Module 3.3: Advanced Analytics & Business Intelligence
+Purpose: 
+Surface insights that are not visible in standard reports. Phase 3 analytics go beyond historical reporting into trend detection, predictive alerts, and anomaly identification.
+Features:
+Wet stock anomaly detection: machine learning model trained on historical variance patterns to flag statistical outliers that suggest meter tampering or theft
+Demand forecasting: predict daily fuel demand per product per station based on historical throughput, day of week, and seasonal patterns — assists with delivery scheduling
+Revenue trend analysis: 12-month and 24-month rolling revenue charts per station, branch, and organisation with trend line
+Attendant anomaly detection: flag attendants whose cash variance pattern is statistically unusual compared to peers
+Product margin optimisation: suggest optimal selling price to maximise margin given current cost price and competitor prices
+Fleet customer churn risk: identify fleet accounts whose purchase frequency is declining — trigger proactive outreach
+Executive dashboard: single-screen KPI view for organisation owners — total revenue, total volume, margin percentage, variance rate, outstanding debtors
+Custom report builder: allow Organisation Admins to define their own report columns, filters, and groupings without developer involvement
+Data export API: allow organisation admins to pull raw transaction data via API for external BI tools (Power BI, Tableau)
+Dependencies:
+All Phase 1 and 2 modules
+Minimum 6 months of historical data recommended before anomaly detection is reliable
+Acceptance Criteria:
+Anomaly detection flags a true positive (confirmed theft or meter issue) at least once per 100 flagged alerts in initial testing
+The custom report builder produces accurate results that reconcile with standard reports
+The data export API returns results within 10 seconds for date ranges up to 12 months
+Module 3.4: Offline Station Operation
+Purpose: 
+Allow a station to continue operating through internet outages without losing transactions. This is a critical reliability feature for the Kenyan market where connectivity can be inconsistent.
+Features:
+Local transaction queue: when the central API is unreachable, the station POS writes transactions to a local queue on the station device
+Queue capacity: store a minimum of 8 hours of typical transaction volume locally
+Automatic sync: when connectivity is restored, the local queue syncs to the central server in chronological order
+Conflict resolution: if a transaction in the queue conflicts with server state (e.g. a credit account was suspended during the outage), flag the conflict for manager review rather than silently overriding
+Offline price caching: the local device caches the current price for all products; it uses cached prices during outages and updates on reconnection
+Offline user authentication: the station can authenticate known users (using cached credentials) during an outage
+Connectivity status indicator: the POS interface clearly shows the station's connection status (online/offline/syncing)
+Post-sync reconciliation report: after an outage sync completes, generate a summary of all transactions posted offline and any conflicts detected
+Dependencies:
+All Phase 1 modules (particularly POS and Shift Management must be stable)
+Acceptance Criteria:
+A transaction posted during an offline period appears correctly in all reports after sync, with a flag indicating it was posted offline
+No transaction is lost during a sync, even if the connection drops mid-sync
+A conflict detected during sync is surfaced to the manager immediately and does not block the rest of the queue from syncing
+Module 3.5: SaaS Administration Console
+Purpose: 
+A dedicated operations console for the ERP platform owner (Super Admin) to manage the multi-tenant platform itself. This is separate from any organisation's admin interface and operates at platform level.
+Features:
+Tenant onboarding workflow: provision a new organisation, auto-create the default admin user, send setup email — all in under 5 minutes
+Subscription management: plan tiers (e.g. Starter, Growth, Enterprise), feature flags per plan, billing cycle per tenant
+Feature flag control: enable or disable specific ERP modules per organisation — e.g. a Starter plan may not include the Analytics module
+Platform health dashboard: active tenants, total stations, API request volumes, error rate, database storage per tenant
+Support impersonation: Super Admin can log in as any organisation admin for support purposes — every impersonation session is logged with reason
+Tenant data isolation audit: scheduled automated checks that verify no cross-tenant data leakage in queries
+Platform-wide announcements: send a maintenance notice or feature update to all tenant admins
+Billing integration: connect to a payment provider (e.g. Stripe) to automate monthly SaaS fee collection
+Tenant offboarding: safely deactivate a tenant, export their data, and archive their schema
+API usage monitoring per tenant: detect and rate-limit tenants consuming disproportionate resources
+Dependencies:
+All Phase 1 and 2 modules must be stable
+Acceptance Criteria:
+A new tenant can be fully provisioned and ready to create their first station in under 5 minutes from the admin console
+Impersonation sessions are fully logged and the impersonated tenant admin receives a notification that their account was accessed
+Tenant offboarding produces a complete data export in a portable format before archiving
+Module 3.6: Enterprise Reliability & Compliance
+Purpose: 
+Harden the platform for enterprise clients with demanding uptime, compliance, and data governance requirements.
+Features:
+Automated daily database backups with 35-day point-in-time restore capability
+Geo-redundant backup storage: backups stored in a secondary Azure region
+Disaster recovery runbook: documented and tested procedure for full platform restoration within 4 hours
+Data residency configuration: allow enterprise tenants to specify the Azure region where their data is stored
+GDPR/data protection compliance mode: support data subject access requests, right to erasure (for non-financial records), and data processing agreements
+SOC 2 Type II readiness: audit log completeness, access control documentation, and security configuration documentation to support SOC 2 audit
+Penetration testing integration: support for authorised security researchers to test the platform via a defined scope
+SLA monitoring and reporting: track and report uptime against the promised 99.9% SLA per tenant
+Incident management: internal process and tenant-facing status page for communicating platform incidents
+End-to-end encryption for all data in transit (TLS 1.3 minimum) and at rest (AES-256)
+Dependencies:
+All previous modules
+Acceptance Criteria:
+A full platform restoration from backup completes within 4 hours as per the disaster recovery runbook
+A data subject access request can be fulfilled within 72 hours
+Platform uptime is measurable and reportable per tenant per calendar month
+Dependency Map — Build Order
+The table below summarises the critical build order dependencies. A module listed as a dependency must be complete and in production before work begins on the dependent module.
+Module
+Depends On
+Cannot Start Until
+1.2 User Management
+1.1
+Organisation hierarchy exists
+1.3 Shift Management
+1.1, 1.2
+Users and stations exist
+1.4 Pump & Meter
+1.1, 1.3
+Nozzles configured, shift open
+1.5 Pricing
+1.1, 1.2
+Nozzles and approval roles exist
+1.6 POS
+1.1, 1.2, 1.3, 1.4, 1.5
+Full Phase 1 foundation ready
+1.7 Wet Stock
+1.1, 1.3, 1.4
+Shifts and pump readings active
+1.8 Operational Reports
+1.3–1.7
+All core modules producing data
+1.9 Notifications & Audit
+All Phase 1
+All events defined
+2.1 Fleet Accounts
+1.2, 1.6
+POS credit sales working
+2.2 Cash & Expense
+1.3, 1.6
+Shifts and POS operational
+2.3 Advanced Wet Stock
+1.7
+6+ months of wet stock data
+2.4 Financial / P&L
+1.5, 1.6, 1.7, 2.1, 2.2
+Full Phase 1 + 2.1, 2.2
+2.5 Management Reports
+All Phase 1 + 2.1–2.4
+Full Phase 2 data available
+2.6 Supplier & PO
+1.7, 1.2
+Delivery recording + approvals
+2.7 Enhanced Notifications
+1.9
+Phase 1 alert engine stable
+3.1 Hardware Integration
+All Phase 1 + 2
+Platform stable at 20+ stations
+3.2 Mobile App
+All Phase 1 + 2
+Core platform APIs stable
+3.3 Advanced Analytics
+All Phase 1 + 2
+Minimum 6 months data
+3.4 Offline Operation
+1.3, 1.5, 1.6
+POS and shift logic stable
+3.5 SaaS Admin Console
+All Phase 1 + 2
+Multi-tenant platform stable
+3.6 Enterprise Compliance
+All modules
+Platform at enterprise scale
+End of Document — Fuel Station ERP Development Plan v1.0
