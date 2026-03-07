@@ -185,6 +185,65 @@ func (r *Repository) GetStationPL(ctx context.Context, tenant, stationID string,
 		products = append(products, ppl)
 	}
 
+	// Step 7 — Shop sales: group by collection_center for breakdown
+	shopRows, err := conn.Query(ctx, `
+		SELECT p.collection_center,
+		       COALESCE(SUM(si.total_amount), 0),
+		       COALESCE(SUM(si.total_amount / (1 + COALESCE(p.tax_rate, 0)/100)), 0),
+		       COALESCE(SUM(si.quantity * p.cost_price), 0)
+		FROM shop_sale_items si
+		JOIN shop_sales ss ON ss.id = si.sale_id
+		JOIN products  p  ON p.id  = si.product_id
+		JOIN shifts    sh ON sh.id = ss.shift_id
+		WHERE sh.station_id = $1
+		  AND ss.status = 'completed'
+		  AND sh.opened_at >= $2
+		  AND sh.opened_at < $3
+		GROUP BY p.collection_center
+		ORDER BY p.collection_center
+	`, stationID, from, toNext)
+	if err != nil {
+		return nil, fmt.Errorf("shop revenue query: %w", err)
+	}
+
+	var shopBreakdown []ShopCenterPL
+	var shopRevenue, shopNetRevenue, shopCOGS float64
+	for shopRows.Next() {
+		var c ShopCenterPL
+		if err := shopRows.Scan(&c.CollectionCenter, &c.Revenue, &c.NetRevenue, &c.COGS); err != nil {
+			shopRows.Close()
+			return nil, err
+		}
+		c.OutputVAT = c.Revenue - c.NetRevenue
+		c.GrossProfit = c.Revenue - c.COGS
+		shopRevenue += c.Revenue
+		shopNetRevenue += c.NetRevenue
+		shopCOGS += c.COGS
+		shopBreakdown = append(shopBreakdown, c)
+	}
+	shopRows.Close()
+	if err := shopRows.Err(); err != nil {
+		return nil, err
+	}
+
+	shopOutputVAT := shopRevenue - shopNetRevenue
+	shopGrossProfit := shopRevenue - shopCOGS
+
+	// Roll shop into grand totals
+	totalRevenue += shopRevenue
+	totalNetRevenue += shopNetRevenue
+	totalOutputVAT += shopOutputVAT
+	if shopCOGS > 0 {
+		if totalCOGS == nil {
+			zero := 0.0
+			totalCOGS = &zero
+		}
+		*totalCOGS += shopCOGS
+	}
+
+	if shopBreakdown == nil {
+		shopBreakdown = []ShopCenterPL{}
+	}
 	pl := &StationPL{
 		StationID:         stationID,
 		PeriodStart:       from,
@@ -198,6 +257,12 @@ func (r *Repository) GetStationPL(ctx context.Context, tenant, stationID string,
 		TotalCOGS:         totalCOGS,
 		TotalInputVAT:     totalInputVAT,
 		OperatingExpenses: opex,
+		ShopRevenue:       shopRevenue,
+		ShopNetRevenue:    shopNetRevenue,
+		ShopOutputVAT:     shopOutputVAT,
+		ShopCOGS:          shopCOGS,
+		ShopGrossProfit:   shopGrossProfit,
+		ShopBreakdown:     shopBreakdown,
 	}
 
 	if totalCOGS != nil {
@@ -213,8 +278,11 @@ func (r *Repository) GetStationPL(ctx context.Context, tenant, stationID string,
 			nm := nop / totalRevenue * 100
 			pl.NetMarginPct = &nm
 		}
-		vatPayable := totalOutputVAT - *totalInputVAT
-		pl.VATPayable = &vatPayable
+		// Input VAT only from fuel deliveries; shop COGS already net of VAT (cost_price is ex-VAT)
+		if totalInputVAT != nil {
+			vatPayable := totalOutputVAT - *totalInputVAT
+			pl.VATPayable = &vatPayable
+		}
 	}
 
 	return pl, nil

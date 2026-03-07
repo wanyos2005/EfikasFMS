@@ -26,9 +26,9 @@ type StationPL struct {
 	PeriodStatus       string      `json:"period_status"` // open | locked
 	VATRate            float64     `json:"vat_rate"`
 	Products           []ProductPL `json:"products"`
-	TotalRevenue       float64     `json:"total_revenue"`
-	TotalNetRevenue    float64     `json:"total_net_revenue"`
-	TotalOutputVAT     float64     `json:"total_output_vat"`
+	TotalRevenue       float64     `json:"total_revenue"`       // fuel + shop
+	TotalNetRevenue    float64     `json:"total_net_revenue"`   // fuel + shop
+	TotalOutputVAT     float64     `json:"total_output_vat"`    // fuel + shop
 	TotalCOGS          *float64    `json:"total_cogs,omitempty"`
 	TotalInputVAT      *float64    `json:"total_input_vat,omitempty"`
 	GrossProfit        *float64    `json:"gross_profit,omitempty"`
@@ -37,6 +37,23 @@ type StationPL struct {
 	NetOperatingProfit *float64    `json:"net_operating_profit,omitempty"`
 	NetMarginPct       *float64    `json:"net_margin_pct,omitempty"`
 	VATPayable         *float64    `json:"vat_payable,omitempty"` // output_vat - input_vat
+	// ─── Shop (non-fuel) sub-totals ────────────────────────────────────────────
+	ShopRevenue     float64        `json:"shop_revenue"`      // grand total across all centers
+	ShopNetRevenue  float64        `json:"shop_net_revenue"`
+	ShopOutputVAT   float64        `json:"shop_output_vat"`
+	ShopCOGS        float64        `json:"shop_cogs"`
+	ShopGrossProfit float64        `json:"shop_gross_profit"`
+	ShopBreakdown   []ShopCenterPL `json:"shop_breakdown"` // per collection-center subtotals
+}
+
+// ShopCenterPL is the P&L for one collection center (lubricant / lpg / shop / pump).
+type ShopCenterPL struct {
+	CollectionCenter string  `json:"collection_center"`
+	Revenue          float64 `json:"revenue"`
+	NetRevenue       float64 `json:"net_revenue"`
+	OutputVAT        float64 `json:"output_vat"`
+	COGS             float64 `json:"cogs"`
+	GrossProfit      float64 `json:"gross_profit"`
 }
 
 // ─── Debtors models ───────────────────────────────────────────────────────────

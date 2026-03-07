@@ -43,15 +43,19 @@ func (h *Handler) OpenShift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stationID := claims.StationID
-	if stationID == "" {
-		response.Error(w, http.StatusBadRequest, "no station associated with this session")
-		return
-	}
-
 	var req OpenShiftReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	// Admins supply station_id in the body; station-scoped roles get it from JWT.
+	stationID := req.StationID
+	if stationID == "" {
+		stationID = claims.StationID
+	}
+	if stationID == "" {
+		response.Error(w, http.StatusBadRequest, "station_id is required")
 		return
 	}
 
@@ -305,4 +309,124 @@ func (h *Handler) RemoveAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.JSON(w, http.StatusOK, map[string]string{"message": "assignment removed"})
+}
+
+// ─── Staff Assignments ────────────────────────────────────────────────────────
+
+// ListStaffAssignments  GET /shifts/{shiftID}/staff
+func (h *Handler) ListStaffAssignments(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	list, err := h.repo.ListStaffAssignments(r.Context(), tenant, shiftID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("list staff assignments")
+		response.Error(w, http.StatusInternalServerError, "failed to list staff assignments")
+		return
+	}
+	response.JSON(w, http.StatusOK, list)
+}
+
+// AddStaffAssignment  POST /shifts/{shiftID}/staff
+func (h *Handler) AddStaffAssignment(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	var req AddStaffAssignmentReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.UserID == "" || req.RoleType == "" || req.Label == "" {
+		response.Error(w, http.StatusBadRequest, "user_id, role_type and label are required")
+		return
+	}
+
+	a, err := h.repo.AddStaffAssignment(r.Context(), tenant, shiftID, req)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("add staff assignment")
+		response.Error(w, http.StatusConflict, err.Error())
+		return
+	}
+	response.JSON(w, http.StatusCreated, a)
+}
+
+// RemoveStaffAssignment  DELETE /shifts/{shiftID}/staff/{assignID}
+func (h *Handler) RemoveStaffAssignment(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "assignID")
+
+	if err := h.repo.RemoveStaffAssignment(r.Context(), tenant, id); err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("remove staff assignment")
+		response.Error(w, http.StatusInternalServerError, "failed to remove staff assignment")
+		return
+	}
+	response.JSON(w, http.StatusOK, map[string]string{"message": "assignment removed"})
+}
+
+// ─── Reconciliation ───────────────────────────────────────────────────────────
+
+// GetReconciliationPrefill  GET /shifts/{shiftID}/reconciliation/prefill
+func (h *Handler) GetReconciliationPrefill(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	data, err := h.repo.GetReconciliationPrefill(r.Context(), tenant, shiftID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("reconciliation prefill")
+		response.Error(w, http.StatusInternalServerError, "failed to load reconciliation data")
+		return
+	}
+	if data == nil {
+		response.Error(w, http.StatusNotFound, "shift not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, data)
+}
+
+// ReconcileShift  POST /shifts/{shiftID}/reconcile
+func (h *Handler) ReconcileShift(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req ReconcileReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	rec, err := h.repo.ReconcileShift(r.Context(), tenant, shiftID, claims.UserID, req)
+	if err != nil {
+		if errors.Is(err, ErrShiftNotOpen) {
+			response.Error(w, http.StatusConflict, "shift is not open")
+			return
+		}
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("reconcile shift")
+		response.Error(w, http.StatusInternalServerError, "failed to reconcile shift")
+		return
+	}
+	response.JSON(w, http.StatusCreated, rec)
+}
+
+// GetReconciliation  GET /shifts/{shiftID}/reconciliation
+func (h *Handler) GetReconciliation(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+
+	rec, err := h.repo.GetReconciliation(r.Context(), tenant, shiftID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("shiftID", shiftID).Msg("get reconciliation")
+		response.Error(w, http.StatusInternalServerError, "failed to get reconciliation")
+		return
+	}
+	if rec == nil {
+		response.Error(w, http.StatusNotFound, "reconciliation not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, rec)
 }

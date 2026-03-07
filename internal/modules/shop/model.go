@@ -14,21 +14,27 @@ type ProductCategory struct {
 }
 
 type Product struct {
-	ID            string    `json:"id"`
-	StationID     string    `json:"station_id"`
-	CategoryID    string    `json:"category_id"`
-	CategoryName  string    `json:"category_name,omitempty"`
-	Name          string    `json:"name"`
-	SKU           string    `json:"sku,omitempty"`
-	Unit          string    `json:"unit"`
-	CostPrice     float64   `json:"cost_price"`
-	SellingPrice  float64   `json:"selling_price"`
-	StockQty      float64   `json:"stock_qty"`
-	ReorderLevel  float64   `json:"reorder_level"`
-	IsActive      bool      `json:"is_active"`
-	CreatedBy     *string   `json:"created_by,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	StationID        string    `json:"station_id"`
+	CategoryID       string    `json:"category_id"`
+	CategoryName     string    `json:"category_name,omitempty"`
+	Name             string    `json:"name"`
+	SKU              string    `json:"sku,omitempty"`
+	Unit             string    `json:"unit"`
+	CostPrice        float64   `json:"cost_price"`
+	SellingPrice     float64   `json:"selling_price"`
+	TaxRate          float64   `json:"tax_rate"`          // VAT %: 0, 8, 16
+	CollectionCenter string    `json:"collection_center"` // pump|lubricant|lpg|shop
+	RevenueAccountID *string   `json:"revenue_account_id,omitempty"`
+	RevenueAccount   string    `json:"revenue_account,omitempty"`
+	COGSAccountID    *string   `json:"cogs_account_id,omitempty"`
+	COGSAccount      string    `json:"cogs_account,omitempty"`
+	StockQty         float64   `json:"stock_qty"`
+	ReorderLevel     float64   `json:"reorder_level"`
+	IsActive         bool      `json:"is_active"`
+	CreatedBy        *string   `json:"created_by,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 type ShopSaleItem struct {
@@ -67,27 +73,35 @@ type CreateCategoryReq struct {
 }
 
 type CreateProductReq struct {
-	StationID    string  `json:"station_id"`
-	CategoryID   string  `json:"category_id"`
-	Name         string  `json:"name"`
-	SKU          string  `json:"sku"`
-	Unit         string  `json:"unit"`
-	CostPrice    float64 `json:"cost_price"`
-	SellingPrice float64 `json:"selling_price"`
-	StockQty     float64 `json:"stock_qty"`
-	ReorderLevel float64 `json:"reorder_level"`
+	StationID        string   `json:"station_id"`
+	CategoryID       string   `json:"category_id"`
+	Name             string   `json:"name"`
+	SKU              string   `json:"sku"`
+	Unit             string   `json:"unit"`
+	CostPrice        float64  `json:"cost_price"`
+	SellingPrice     float64  `json:"selling_price"`
+	TaxRate          float64  `json:"tax_rate"`
+	CollectionCenter string   `json:"collection_center"` // pump|lubricant|lpg|shop; defaults to shop
+	RevenueAccountID *string  `json:"revenue_account_id"`
+	COGSAccountID    *string  `json:"cogs_account_id"`
+	StockQty         float64  `json:"stock_qty"`
+	ReorderLevel     float64  `json:"reorder_level"`
 }
 
 type UpdateProductReq struct {
-	CategoryID   *string  `json:"category_id"`
-	Name         *string  `json:"name"`
-	SKU          *string  `json:"sku"`
-	Unit         *string  `json:"unit"`
-	CostPrice    *float64 `json:"cost_price"`
-	SellingPrice *float64 `json:"selling_price"`
-	StockQty     *float64 `json:"stock_qty"`
-	ReorderLevel *float64 `json:"reorder_level"`
-	IsActive     *bool    `json:"is_active"`
+	CategoryID       *string  `json:"category_id"`
+	Name             *string  `json:"name"`
+	SKU              *string  `json:"sku"`
+	Unit             *string  `json:"unit"`
+	CostPrice        *float64 `json:"cost_price"`
+	SellingPrice     *float64 `json:"selling_price"`
+	TaxRate          *float64 `json:"tax_rate"`
+	CollectionCenter *string  `json:"collection_center"`
+	RevenueAccountID *string  `json:"revenue_account_id"`
+	COGSAccountID    *string  `json:"cogs_account_id"`
+	StockQty         *float64 `json:"stock_qty"`
+	ReorderLevel     *float64 `json:"reorder_level"`
+	IsActive         *bool    `json:"is_active"`
 }
 
 type SaleItemReq struct {

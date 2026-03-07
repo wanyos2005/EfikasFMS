@@ -1,6 +1,10 @@
 package shifts
 
-import "time"
+import (
+	"encoding/json"
+	"errors"
+	"time"
+)
 
 // ─── Status constants ─────────────────────────────────────────────────────────
 
@@ -57,6 +61,7 @@ type PumpAssignment struct {
 // ─── Request bodies ───────────────────────────────────────────────────────────
 
 type OpenShiftReq struct {
+	StationID   string  `json:"station_id"`   // optional: admins supply this; station_manager uses JWT station
 	TemplateID  *string `json:"template_id"`
 	OpeningCash float64 `json:"opening_cash"`
 	Notes       string  `json:"notes"`
@@ -93,4 +98,126 @@ type AssignPumpReq struct {
 type ListFilter struct {
 	StationID string
 	Status    ShiftStatus
+}
+
+// ─── Reconciliation ───────────────────────────────────────────────────────────
+
+// NozzlePrefill is one nozzle row in the reconciliation pre-fill response.
+type NozzlePrefill struct {
+	NozzleID     string  `json:"nozzle_id"`
+	NozzleLabel  string  `json:"nozzle_label"`
+	FuelProduct  string  `json:"fuel_product"`
+	OpeningMeter float64 `json:"opening_meter"`
+	POSVolume    float64 `json:"pos_volume"`
+}
+
+// TankPrefill is one tank row in the reconciliation pre-fill response.
+type TankPrefill struct {
+	TankID           string  `json:"tank_id"`
+	TankName         string  `json:"tank_name"`
+	FuelProduct      string  `json:"fuel_product"`
+	CapacityLitres   float64 `json:"capacity_litres"`
+	OpeningDipLitres float64 `json:"opening_dip_litres"`
+	DeliveriesLitres float64 `json:"deliveries_litres"`
+	SalesLitres      float64 `json:"sales_litres"`
+}
+
+// ReconciliationPrefill is returned by GET /shifts/{id}/reconciliation/prefill.
+type ReconciliationPrefill struct {
+	OpeningCash      float64         `json:"opening_cash"`
+	CashSales        float64         `json:"cash_sales"`
+	MpesaSales       float64         `json:"mpesa_sales"`
+	CardSales        float64         `json:"card_sales"`
+	CreditSales      float64         `json:"credit_sales"`
+	TotalFuelRevenue float64         `json:"total_fuel_revenue"`
+	ShopCashSales    float64         `json:"shop_cash_sales"`
+	ShopTotalRevenue float64         `json:"shop_total_revenue"`
+	POSVolumeSold    float64         `json:"pos_volume_sold"`
+	Nozzles          []NozzlePrefill `json:"nozzles"`
+	Tanks            []TankPrefill   `json:"tanks"`
+}
+
+// TankSummaryItem is one row inside shift_reconciliations.tank_summary JSONB.
+type TankSummaryItem struct {
+	TankID                string  `json:"tank_id"`
+	TankName              string  `json:"tank_name"`
+	FuelProduct           string  `json:"fuel_product"`
+	OpeningDipLitres      float64 `json:"opening_dip_litres"`
+	DeliveriesLitres      float64 `json:"deliveries_litres"`
+	SalesLitres           float64 `json:"sales_litres"`
+	ClosingDipLitres      float64 `json:"closing_dip_litres"`
+	ExpectedClosingLitres float64 `json:"expected_closing_litres"`
+	VarianceLitres        float64 `json:"variance_litres"`
+}
+
+// ShiftReconciliation is the stored record returned by GET /shifts/{id}/reconciliation.
+type ShiftReconciliation struct {
+	ID                  string          `json:"id"`
+	ShiftID             string          `json:"shift_id"`
+	CashSales           float64         `json:"cash_sales"`
+	MpesaSales          float64         `json:"mpesa_sales"`
+	CardSales           float64         `json:"card_sales"`
+	CreditSales         float64         `json:"credit_sales"`
+	TotalFuelRevenue    float64         `json:"total_fuel_revenue"`
+	ShopCashSales       float64         `json:"shop_cash_sales"`
+	ShopTotalRevenue    float64         `json:"shop_total_revenue"`
+	OpeningCash         float64         `json:"opening_cash"`
+	CashCounted         float64         `json:"cash_counted"`
+	ExpectedCash        float64         `json:"expected_cash"`
+	CashVariance        float64         `json:"cash_variance"`
+	MeterVolumeSold     float64         `json:"meter_volume_sold"`
+	POSVolumeSold       float64         `json:"pos_volume_sold"`
+	MeterVarianceLitres float64         `json:"meter_variance_litres"`
+	TankSummary         json.RawMessage `json:"tank_summary"`
+	Notes               string          `json:"notes,omitempty"`
+	SubmittedBy         string          `json:"submitted_by"`
+	SubmittedAt         time.Time       `json:"submitted_at"`
+	CreatedAt           time.Time       `json:"created_at"`
+}
+
+// MeterReadingItem is one nozzle closing meter entry in ReconcileReq.
+type MeterReadingItem struct {
+	NozzleID   string  `json:"nozzle_id"`
+	MeterValue float64 `json:"meter_value"`
+}
+
+// DipReadingItem is one tank closing dip entry in ReconcileReq.
+type DipReadingItem struct {
+	TankID       string  `json:"tank_id"`
+	DipCM        float64 `json:"dip_cm"`
+	VolumeLitres float64 `json:"volume_litres"`
+}
+
+// ReconcileReq is the body for POST /shifts/{id}/reconcile.
+type ReconcileReq struct {
+	ClosingCash   float64            `json:"closing_cash"`
+	Notes         string             `json:"notes"`
+	MeterReadings []MeterReadingItem `json:"meter_readings"`
+	DipReadings   []DipReadingItem   `json:"dip_readings"`
+}
+
+var ErrShiftNotOpen = errors.New("shift is not open or does not exist")
+
+// ─── Staff Assignments ────────────────────────────────────────────────────────
+
+// StaffAssignment is one row in shift_assignments.
+type StaffAssignment struct {
+	ID         string    `json:"id"`
+	ShiftID    string    `json:"shift_id"`
+	UserID     string    `json:"user_id"`
+	UserName   string    `json:"user_name"`
+	RoleType   string    `json:"role_type"` // pump | shop | other
+	PumpID     *string   `json:"pump_id,omitempty"`
+	Label      string    `json:"label"`
+	Notes      string    `json:"notes,omitempty"`
+	AssignedAt time.Time `json:"assigned_at"`
+}
+
+// AddStaffAssignmentReq is the body for POST /shifts/{id}/staff.
+type AddStaffAssignmentReq struct {
+	UserID   string  `json:"user_id"`
+	RoleType string  `json:"role_type"`
+	PumpID   *string `json:"pump_id,omitempty"`
+	Label    string  `json:"label"`
+	Notes    string  `json:"notes,omitempty"`
 }

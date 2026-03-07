@@ -3,13 +3,17 @@ package org
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"fuel-erp/internal/db"
 )
+
+var ErrPumpHasAssociatedData = errors.New("pump has nozzles with sales history")
 
 // Repository handles all database operations for Module 1.1.
 type Repository struct {
@@ -474,6 +478,28 @@ func (r *Repository) UpdatePump(ctx context.Context, tenant, id string, req Upda
 		Action: "update", ActorID: userID, IPAddress: ip,
 	})
 	return &p, nil
+}
+
+func (r *Repository) DeletePump(ctx context.Context, tenant, id, userID, ip string) error {
+	conn, err := db.SetSearchPath(ctx, r.pool, tenant)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+
+	_, err = conn.Exec(ctx, `DELETE FROM pumps WHERE id = $1`, id)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return ErrPumpHasAssociatedData
+		}
+		return fmt.Errorf("delete pump: %w", err)
+	}
+	writeAudit(ctx, conn, auditEntry{
+		EntityType: "pump", EntityID: id,
+		Action: "delete", ActorID: userID, IPAddress: ip,
+	})
+	return nil
 }
 
 // ─── Nozzle operations ────────────────────────────────────────────────────────

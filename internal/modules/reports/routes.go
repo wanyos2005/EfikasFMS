@@ -27,6 +27,7 @@ func RegisterRoutes(r chi.Router, pool *pgxpool.Pool) {
 		r.Get("/fleet/top-customers", h.TopFleetCustomers)
 		r.Get("/attendant", h.AttendantPerformance)
 		r.Get("/throughput-trend", h.ThroughputTrend)
+		r.Get("/shop", h.ShopSalesReport)
 		r.Get("/stock/variance-comparison", h.StockVarianceComparison)
 	})
 }

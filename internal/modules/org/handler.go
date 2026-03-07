@@ -2,6 +2,7 @@ package org
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -446,6 +447,23 @@ func (h *Handler) UpdatePump(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.JSON(w, http.StatusOK, pump)
+}
+
+func (h *Handler) DeletePump(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "pumpID")
+
+	err := h.repo.DeletePump(r.Context(), tenant, id, currentUserID(r), clientIP(r))
+	if err != nil {
+		if errors.Is(err, ErrPumpHasAssociatedData) {
+			response.Error(w, http.StatusUnprocessableEntity, "pump has nozzles with sales history; deactivate it instead")
+			return
+		}
+		log.Error().Err(err).Msg("delete pump")
+		response.Error(w, http.StatusInternalServerError, "failed to delete pump")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ─── Nozzle handlers ──────────────────────────────────────────────────────────

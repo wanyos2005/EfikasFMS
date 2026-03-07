@@ -17,6 +17,7 @@ import (
 	"fuel-erp/internal/config"
 	"fuel-erp/internal/db"
 	"fuel-erp/internal/middleware"
+	"fuel-erp/internal/modules/coa"
 	"fuel-erp/internal/modules/expenses"
 	"fuel-erp/internal/modules/financials"
 	"fuel-erp/internal/modules/fleet"
@@ -146,6 +147,7 @@ func main() {
 
 			// Module 3.3 — Non-Fuel Product Catalog & Shop POS
 			shop.RegisterRoutes(r, pool)
+			coa.RegisterRoutes(r, pool)
 		})
 	})
 

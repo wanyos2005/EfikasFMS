@@ -65,6 +65,7 @@ func RegisterRoutes(r chi.Router, pool *pgxpool.Pool, pinCost int) {
 	r.Route("/pumps/{pumpID}", func(r chi.Router) {
 		r.Get("/", h.GetPump)
 		r.Patch("/", h.UpdatePump)
+		r.Delete("/", h.DeletePump)
 		// Nozzles nested under pump
 		r.Route("/nozzles", func(r chi.Router) {
 			r.Get("/", h.ListNozzles)

@@ -438,10 +438,7 @@ func (h *Handler) ThroughputTrend(w http.ResponseWriter, r *http.Request) {
 	if stationID == "" {
 		stationID = claims.StationID
 	}
-	if stationID == "" {
-		response.Error(w, http.StatusBadRequest, "station_id is required (query param or cashier JWT)")
-		return
-	}
+	// stationID may be empty for admin users — repo aggregates all stations in that case
 
 	months := 12
 	if v := r.URL.Query().Get("months"); v != "" {
@@ -458,6 +455,38 @@ func (h *Handler) ThroughputTrend(w http.ResponseWriter, r *http.Request) {
 	}
 	if result == nil {
 		result = []ThroughputMonth{}
+	}
+	response.JSON(w, http.StatusOK, result)
+}
+
+// GET /reports/shop?station_id=<uuid>&from=YYYY-MM-DD&to=YYYY-MM-DD
+func (h *Handler) ShopSalesReport(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	stationID := r.URL.Query().Get("station_id")
+	if stationID == "" && claims.StationID != "" {
+		stationID = claims.StationID
+	}
+
+	from, to, err := parseDateRangeDays(r)
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid date format; use YYYY-MM-DD")
+		return
+	}
+
+	result, err := h.repo.GetShopSalesReport(r.Context(), tenant, stationID, from, to)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Msg("shop sales report")
+		response.Error(w, http.StatusInternalServerError, "failed to retrieve shop sales report")
+		return
+	}
+	if result == nil {
+		result = []ShopSalesRow{}
 	}
 	response.JSON(w, http.StatusOK, result)
 }

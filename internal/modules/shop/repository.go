@@ -53,8 +53,17 @@ func (r *Repository) ListCategories(ctx context.Context, tenant string) ([]Produ
 const productCols = `
 	p.id, p.station_id, p.category_id, COALESCE(pc.name,''),
 	p.name, COALESCE(p.sku,''), p.unit,
-	p.cost_price, p.selling_price, p.stock_qty, p.reorder_level,
+	p.cost_price, p.selling_price, p.tax_rate, p.collection_center,
+	p.revenue_account_id, COALESCE(ra.name,''),
+	p.cogs_account_id,    COALESCE(ca.name,''),
+	p.stock_qty, p.reorder_level,
 	p.is_active, p.created_by, p.created_at, p.updated_at
+`
+
+const productJoins = `
+	LEFT JOIN product_categories pc ON pc.id = p.category_id
+	LEFT JOIN chart_of_accounts ra ON ra.id = p.revenue_account_id
+	LEFT JOIN chart_of_accounts ca ON ca.id = p.cogs_account_id
 `
 
 func scanProduct(row interface{ Scan(...any) error }) (*Product, error) {
@@ -62,7 +71,10 @@ func scanProduct(row interface{ Scan(...any) error }) (*Product, error) {
 	err := row.Scan(
 		&p.ID, &p.StationID, &p.CategoryID, &p.CategoryName,
 		&p.Name, &p.SKU, &p.Unit,
-		&p.CostPrice, &p.SellingPrice, &p.StockQty, &p.ReorderLevel,
+		&p.CostPrice, &p.SellingPrice, &p.TaxRate, &p.CollectionCenter,
+		&p.RevenueAccountID, &p.RevenueAccount,
+		&p.COGSAccountID, &p.COGSAccount,
+		&p.StockQty, &p.ReorderLevel,
 		&p.IsActive, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -97,8 +109,7 @@ func (r *Repository) ListProducts(ctx context.Context, tenant, stationID, catego
 	}
 
 	q := `SELECT ` + productCols + `
-		FROM products p
-		LEFT JOIN product_categories pc ON pc.id = p.category_id
+		FROM products p` + productJoins + `
 		WHERE ` + strings.Join(where, " AND ") + `
 		ORDER BY pc.name, p.name`
 
@@ -127,10 +138,7 @@ func (r *Repository) GetProduct(ctx context.Context, tenant, id string) (*Produc
 	defer conn.Release()
 
 	p, err := scanProduct(conn.QueryRow(ctx,
-		`SELECT `+productCols+`
-		 FROM products p
-		 LEFT JOIN product_categories pc ON pc.id = p.category_id
-		 WHERE p.id = $1`, id,
+		`SELECT `+productCols+` FROM products p`+productJoins+`WHERE p.id = $1`, id,
 	))
 	if err == pgx.ErrNoRows {
 		return nil, nil
@@ -150,19 +158,26 @@ func (r *Repository) CreateProduct(ctx context.Context, tenant, createdBy string
 		unit = "piece"
 	}
 
+	center := req.CollectionCenter
+	if center == "" {
+		center = "shop"
+	}
+
 	p, err := scanProduct(conn.QueryRow(ctx, `
 		WITH ins AS (
 			INSERT INTO products
 				(station_id, category_id, name, sku, unit,
-				 cost_price, selling_price, stock_qty, reorder_level, created_by)
-			VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8,$9,$10)
+				 cost_price, selling_price, tax_rate, collection_center,
+				 revenue_account_id, cogs_account_id,
+				 stock_qty, reorder_level, created_by)
+			VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8,$9,NULLIF($10::text,'')::uuid,NULLIF($11::text,'')::uuid,$12,$13,$14)
 			RETURNING *
 		)
-		SELECT `+productCols+`
-		FROM ins p
-		LEFT JOIN product_categories pc ON pc.id = p.category_id`,
+		SELECT `+productCols+` FROM ins p`+productJoins,
 		req.StationID, req.CategoryID, req.Name, req.SKU, unit,
-		req.CostPrice, req.SellingPrice, req.StockQty, req.ReorderLevel, createdBy,
+		req.CostPrice, req.SellingPrice, req.TaxRate, center,
+		req.RevenueAccountID, req.COGSAccountID,
+		req.StockQty, req.ReorderLevel, createdBy,
 	))
 	if err != nil {
 		return nil, fmt.Errorf("create product: %w", err)
@@ -199,6 +214,18 @@ func (r *Repository) UpdateProduct(ctx context.Context, tenant, id string, req U
 	if req.SellingPrice != nil {
 		sets = append(sets, fmt.Sprintf("selling_price = $%d", n)); args = append(args, *req.SellingPrice); n++
 	}
+	if req.TaxRate != nil {
+		sets = append(sets, fmt.Sprintf("tax_rate = $%d", n)); args = append(args, *req.TaxRate); n++
+	}
+	if req.CollectionCenter != nil {
+		sets = append(sets, fmt.Sprintf("collection_center = $%d", n)); args = append(args, *req.CollectionCenter); n++
+	}
+	if req.RevenueAccountID != nil {
+		sets = append(sets, fmt.Sprintf("revenue_account_id = NULLIF($%d,'')::uuid", n)); args = append(args, *req.RevenueAccountID); n++
+	}
+	if req.COGSAccountID != nil {
+		sets = append(sets, fmt.Sprintf("cogs_account_id = NULLIF($%d,'')::uuid", n)); args = append(args, *req.COGSAccountID); n++
+	}
 	if req.StockQty != nil {
 		sets = append(sets, fmt.Sprintf("stock_qty = $%d", n)); args = append(args, *req.StockQty); n++
 	}
@@ -217,9 +244,7 @@ func (r *Repository) UpdateProduct(ctx context.Context, tenant, id string, req U
 			WHERE id = $`+fmt.Sprintf("%d", n)+`
 			RETURNING *
 		)
-		SELECT `+productCols+`
-		FROM upd p
-		LEFT JOIN product_categories pc ON pc.id = p.category_id`,
+		SELECT `+productCols+` FROM upd p`+productJoins,
 		args...,
 	))
 	if err == pgx.ErrNoRows {

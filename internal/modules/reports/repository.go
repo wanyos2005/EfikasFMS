@@ -591,6 +591,66 @@ func (r *Repository) computeBranchPL(ctx context.Context, tenant, branchID strin
 		products = append(products, ppl)
 	}
 
+	// Shop sales: group by collection_center for breakdown — scoped to branch/org
+	shopCenterRows, err := conn.Query(ctx, `
+		SELECT p.collection_center,
+		       COALESCE(SUM(si.total_amount), 0),
+		       COALESCE(SUM(si.total_amount / (1 + COALESCE(p.tax_rate, 0)/100)), 0),
+		       COALESCE(SUM(si.quantity * p.cost_price), 0)
+		FROM shop_sale_items si
+		JOIN shop_sales ss ON ss.id = si.sale_id
+		JOIN products  p  ON p.id  = si.product_id
+		JOIN shifts    sh ON sh.id = ss.shift_id
+		JOIN stations  st ON st.id = sh.station_id
+		WHERE ss.status = 'completed'
+		  AND sh.opened_at >= $1
+		  AND sh.opened_at < $2
+		  AND ($3::uuid IS NULL OR st.branch_id = $3::uuid)
+		GROUP BY p.collection_center
+		ORDER BY p.collection_center
+	`, from, toNext, branchArg)
+	if err != nil {
+		return nil, fmt.Errorf("branch shop revenue query: %w", err)
+	}
+
+	var shopBreakdown []ShopCenterPL
+	var shopRevenue, shopNetRevenue, shopCOGS float64
+	for shopCenterRows.Next() {
+		var c ShopCenterPL
+		if err := shopCenterRows.Scan(&c.CollectionCenter, &c.Revenue, &c.NetRevenue, &c.COGS); err != nil {
+			shopCenterRows.Close()
+			return nil, err
+		}
+		c.OutputVAT = c.Revenue - c.NetRevenue
+		c.GrossProfit = c.Revenue - c.COGS
+		shopRevenue += c.Revenue
+		shopNetRevenue += c.NetRevenue
+		shopCOGS += c.COGS
+		shopBreakdown = append(shopBreakdown, c)
+	}
+	shopCenterRows.Close()
+	if err := shopCenterRows.Err(); err != nil {
+		return nil, err
+	}
+
+	shopOutputVAT := shopRevenue - shopNetRevenue
+	shopGrossProfit := shopRevenue - shopCOGS
+
+	// Roll shop into grand totals
+	totalRevenue += shopRevenue
+	totalNetRevenue += shopNetRevenue
+	totalOutputVAT += shopOutputVAT
+	if shopCOGS > 0 {
+		if totalCOGS == nil {
+			zero := 0.0
+			totalCOGS = &zero
+		}
+		*totalCOGS += shopCOGS
+	}
+	if shopBreakdown == nil {
+		shopBreakdown = []ShopCenterPL{}
+	}
+
 	pl := &BranchPL{
 		BranchID:          branchID,
 		BranchName:        branchName,
@@ -605,6 +665,12 @@ func (r *Repository) computeBranchPL(ctx context.Context, tenant, branchID strin
 		TotalCOGS:         totalCOGS,
 		TotalInputVAT:     totalInputVAT,
 		OperatingExpenses: opex,
+		ShopRevenue:       shopRevenue,
+		ShopNetRevenue:    shopNetRevenue,
+		ShopOutputVAT:     shopOutputVAT,
+		ShopCOGS:          shopCOGS,
+		ShopGrossProfit:   shopGrossProfit,
+		ShopBreakdown:     shopBreakdown,
 	}
 
 	if totalCOGS != nil {
@@ -620,8 +686,10 @@ func (r *Repository) computeBranchPL(ctx context.Context, tenant, branchID strin
 			nm := nop / totalRevenue * 100
 			pl.NetMarginPct = &nm
 		}
-		vatPayable := totalOutputVAT - *totalInputVAT
-		pl.VATPayable = &vatPayable
+		if totalInputVAT != nil {
+			vatPayable := totalOutputVAT - *totalInputVAT
+			pl.VATPayable = &vatPayable
+		}
 	}
 
 	return pl, nil
@@ -835,6 +903,7 @@ func (r *Repository) GetAttendantPerformance(ctx context.Context, tenant, statio
 }
 
 // GetThroughputTrend returns monthly sales totals for up to `months` calendar months.
+// stationID is optional — if empty, aggregates across all stations (for admin dashboards).
 func (r *Repository) GetThroughputTrend(ctx context.Context, tenant, stationID string, months int) ([]ThroughputMonth, error) {
 	conn, err := db.SetSearchPath(ctx, r.pool, tenant)
 	if err != nil {
@@ -847,6 +916,11 @@ func (r *Repository) GetThroughputTrend(ctx context.Context, tenant, stationID s
 	}
 	interval := strconv.Itoa(months)
 
+	var stationArg interface{}
+	if stationID != "" {
+		stationArg = stationID
+	}
+
 	rows, err := conn.Query(ctx, `
 		SELECT TO_CHAR(date_trunc('month', sh.opened_at), 'YYYY-MM'),
 		       COALESCE(SUM(s.quantity_litres), 0),
@@ -855,11 +929,11 @@ func (r *Repository) GetThroughputTrend(ctx context.Context, tenant, stationID s
 		FROM sales s
 		JOIN shifts sh ON sh.id = s.shift_id
 		WHERE s.status = 'completed'
-		  AND sh.station_id = $1
+		  AND ($1::uuid IS NULL OR sh.station_id = $1::uuid)
 		  AND sh.opened_at >= NOW() - ($2 || ' months')::INTERVAL
 		GROUP BY date_trunc('month', sh.opened_at)
 		ORDER BY date_trunc('month', sh.opened_at)
-	`, stationID, interval)
+	`, stationArg, interval)
 	if err != nil {
 		return nil, fmt.Errorf("throughput trend: %w", err)
 	}
@@ -871,6 +945,57 @@ func (r *Repository) GetThroughputTrend(ctx context.Context, tenant, stationID s
 		if err := rows.Scan(&row.Month, &row.TotalLitres, &row.TotalRevenue, &row.TxCount); err != nil {
 			return nil, err
 		}
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
+
+// GetShopSalesReport returns shop sales grouped by category + payment method for a station/period.
+func (r *Repository) GetShopSalesReport(ctx context.Context, tenant, stationID string, from, to time.Time) ([]ShopSalesRow, error) {
+	conn, err := db.SetSearchPath(ctx, r.pool, tenant)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Release()
+
+	toNext := to.AddDate(0, 0, 1)
+
+	var stationArg interface{}
+	if stationID != "" {
+		stationArg = stationID
+	}
+
+	rows, err := conn.Query(ctx, `
+		SELECT p.collection_center,
+		       pc.name,
+		       ss.payment_method,
+		       COUNT(DISTINCT ss.id),
+		       COALESCE(SUM(si.total_amount), 0),
+		       COALESCE(SUM(si.quantity * p.cost_price), 0)
+		FROM shop_sale_items si
+		JOIN shop_sales        ss ON ss.id  = si.sale_id
+		JOIN products          p  ON p.id   = si.product_id
+		JOIN product_categories pc ON pc.id = p.category_id
+		JOIN shifts            sh ON sh.id  = ss.shift_id
+		WHERE ss.status = 'completed'
+		  AND sh.opened_at >= $1
+		  AND sh.opened_at < $2
+		  AND ($3::uuid IS NULL OR sh.station_id = $3::uuid)
+		GROUP BY p.collection_center, pc.name, ss.payment_method
+		ORDER BY p.collection_center, pc.name, ss.payment_method
+	`, from, toNext, stationArg)
+	if err != nil {
+		return nil, fmt.Errorf("shop sales report: %w", err)
+	}
+	defer rows.Close()
+
+	var result []ShopSalesRow
+	for rows.Next() {
+		var row ShopSalesRow
+		if err := rows.Scan(&row.CollectionCenter, &row.CategoryName, &row.PaymentMethod, &row.TxCount, &row.TotalAmount, &row.TotalCOGS); err != nil {
+			return nil, err
+		}
+		row.GrossProfit = row.TotalAmount - row.TotalCOGS
 		result = append(result, row)
 	}
 	return result, rows.Err()

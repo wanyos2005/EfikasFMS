@@ -129,9 +129,9 @@ type BranchPL struct {
 	VATRate            float64           `json:"vat_rate"`
 	StationCount       int               `json:"station_count"`
 	Products           []BranchProductPL `json:"products"`
-	TotalRevenue       float64           `json:"total_revenue"`
-	TotalNetRevenue    float64           `json:"total_net_revenue"`
-	TotalOutputVAT     float64           `json:"total_output_vat"`
+	TotalRevenue       float64           `json:"total_revenue"`     // fuel + shop
+	TotalNetRevenue    float64           `json:"total_net_revenue"` // fuel + shop
+	TotalOutputVAT     float64           `json:"total_output_vat"`  // fuel + shop
 	TotalCOGS          *float64          `json:"total_cogs,omitempty"`
 	TotalInputVAT      *float64          `json:"total_input_vat,omitempty"`
 	GrossProfit        *float64          `json:"gross_profit,omitempty"`
@@ -140,6 +140,36 @@ type BranchPL struct {
 	NetOperatingProfit *float64          `json:"net_operating_profit,omitempty"`
 	NetMarginPct       *float64          `json:"net_margin_pct,omitempty"`
 	VATPayable         *float64          `json:"vat_payable,omitempty"`
+	// ─── Shop (non-fuel) sub-totals ────────────────────────────────────────────
+	ShopRevenue     float64        `json:"shop_revenue"`
+	ShopNetRevenue  float64        `json:"shop_net_revenue"`
+	ShopOutputVAT   float64        `json:"shop_output_vat"`
+	ShopCOGS        float64        `json:"shop_cogs"`
+	ShopGrossProfit float64        `json:"shop_gross_profit"`
+	ShopBreakdown   []ShopCenterPL `json:"shop_breakdown"`
+}
+
+// ─── Shop Sales Report ────────────────────────────────────────────────────────
+
+// ShopSalesRow is one collection-center + category + payment-method row in the shop sales report.
+type ShopSalesRow struct {
+	CollectionCenter string  `json:"collection_center"` // shop | lubricant | lpg | <pump name>
+	CategoryName     string  `json:"category_name"`
+	PaymentMethod    string  `json:"payment_method"`
+	TxCount          int     `json:"transaction_count"`
+	TotalAmount      float64 `json:"total_amount"`
+	TotalCOGS        float64 `json:"total_cogs"`
+	GrossProfit      float64 `json:"gross_profit"`
+}
+
+// ShopCenterPL is the P&L subtotal for one collection center (used in StationPL + BranchPL).
+type ShopCenterPL struct {
+	CollectionCenter string  `json:"collection_center"`
+	Revenue          float64 `json:"revenue"`
+	NetRevenue       float64 `json:"net_revenue"`
+	OutputVAT        float64 `json:"output_vat"`
+	COGS             float64 `json:"cogs"`
+	GrossProfit      float64 `json:"gross_profit"`
 }
 
 // ProductMixRow is one fuel product's share of total sales.
