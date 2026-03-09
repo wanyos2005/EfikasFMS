@@ -40,6 +40,8 @@ type Expense struct {
 	PaidFrom     string    `json:"paid_from"` // petty_cash | bank
 	RecordedBy   string    `json:"recorded_by"`
 	AuthorisedBy *string   `json:"authorised_by,omitempty"`
+	EmployeeID   *string   `json:"employee_id,omitempty"`
+	COAAccountID *string   `json:"coa_account_id,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -131,6 +133,8 @@ type CreateExpenseReq struct {
 	ReceiptRef   string  `json:"receipt_ref"`
 	PaidFrom     string  `json:"paid_from"` // defaults to "petty_cash"
 	AuthorisedBy string  `json:"authorised_by"`
+	EmployeeID   string  `json:"employee_id"`    // optional — links salary/advance/deduction to a staff member
+	COAAccountID string  `json:"coa_account_id"` // optional — chart of accounts tag
 }
 
 type RequestReplenishmentReq struct {

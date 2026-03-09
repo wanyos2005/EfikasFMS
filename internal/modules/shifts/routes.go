@@ -21,6 +21,8 @@ func RegisterRoutes(r chi.Router, pool *pgxpool.Pool) {
 	r.Route("/shifts", func(r chi.Router) {
 		r.Get("/", h.ListShifts)
 		r.With(adminRoles).Post("/", h.OpenShift)
+		// Static routes BEFORE parameterised /{shiftID}
+		r.With(adminRoles).Get("/staff-debits", h.ListAllStaffDebits)
 		r.Get("/{shiftID}", h.GetShift)
 
 		// Close / reopen / reconcile — admins only, not cashiers
@@ -31,6 +33,8 @@ func RegisterRoutes(r chi.Router, pool *pgxpool.Pool) {
 
 		// Reconciliation result is readable by anyone with shift access
 		r.Get("/{shiftID}/reconciliation", h.GetReconciliation)
+		// Per-centre transaction detail (for the reconciliation drill-down report)
+		r.Get("/{shiftID}/center-detail", h.GetCenterDetail)
 
 		// Nozzle-to-cashier assignments — admins only
 		r.With(adminRoles).Get("/{shiftID}/assignments", h.ListAssignments)

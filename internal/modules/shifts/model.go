@@ -122,19 +122,40 @@ type TankPrefill struct {
 	SalesLitres      float64 `json:"sales_litres"`
 }
 
+// CenterPrefill is one cash-collection centre in the reconciliation pre-fill.
+// center_type: 'pump' | 'lubricant' | 'lpg' | 'shop'
+type CenterPrefill struct {
+	CenterType       string  `json:"center_type"`
+	CenterLabel      string  `json:"center_label"`
+	PumpID           *string `json:"pump_id,omitempty"`
+	AssignedUserID   *string `json:"assigned_user_id,omitempty"`
+	AssignedUserName string  `json:"assigned_user_name"`
+	ExpectedCash     float64 `json:"expected_cash"`
+}
+
+// ShopCategoryPrefill is one product-category row for the shop breakdown step.
+type ShopCategoryPrefill struct {
+	CategoryID   string  `json:"category_id"`
+	CategoryName string  `json:"category_name"`
+	CashSales    float64 `json:"cash_sales"`
+	TotalSales   float64 `json:"total_sales"`
+}
+
 // ReconciliationPrefill is returned by GET /shifts/{id}/reconciliation/prefill.
 type ReconciliationPrefill struct {
-	OpeningCash      float64         `json:"opening_cash"`
-	CashSales        float64         `json:"cash_sales"`
-	MpesaSales       float64         `json:"mpesa_sales"`
-	CardSales        float64         `json:"card_sales"`
-	CreditSales      float64         `json:"credit_sales"`
-	TotalFuelRevenue float64         `json:"total_fuel_revenue"`
-	ShopCashSales    float64         `json:"shop_cash_sales"`
-	ShopTotalRevenue float64         `json:"shop_total_revenue"`
-	POSVolumeSold    float64         `json:"pos_volume_sold"`
-	Nozzles          []NozzlePrefill `json:"nozzles"`
-	Tanks            []TankPrefill   `json:"tanks"`
+	OpeningCash      float64               `json:"opening_cash"`
+	CashSales        float64               `json:"cash_sales"`
+	MpesaSales       float64               `json:"mpesa_sales"`
+	CardSales        float64               `json:"card_sales"`
+	CreditSales      float64               `json:"credit_sales"`
+	TotalFuelRevenue float64               `json:"total_fuel_revenue"`
+	ShopCashSales    float64               `json:"shop_cash_sales"`
+	ShopTotalRevenue float64               `json:"shop_total_revenue"`
+	POSVolumeSold    float64               `json:"pos_volume_sold"`
+	Nozzles          []NozzlePrefill       `json:"nozzles"`
+	Tanks            []TankPrefill         `json:"tanks"`
+	Centers          []CenterPrefill       `json:"centers"`
+	ShopCategories   []ShopCategoryPrefill `json:"shop_categories"`
 }
 
 // TankSummaryItem is one row inside shift_reconciliations.tank_summary JSONB.
@@ -150,29 +171,56 @@ type TankSummaryItem struct {
 	VarianceLitres        float64 `json:"variance_litres"`
 }
 
+// CenterReconciliation is a stored per-centre cash reconciliation record.
+type CenterReconciliation struct {
+	ID               string  `json:"id"`
+	CenterType       string  `json:"center_type"`
+	CenterLabel      string  `json:"center_label"`
+	PumpID           *string `json:"pump_id,omitempty"`
+	AssignedUserID   *string `json:"assigned_user_id,omitempty"`
+	AssignedUserName string  `json:"assigned_user_name"`
+	ExpectedCash     float64 `json:"expected_cash"`
+	ActualCash       float64 `json:"actual_cash"`
+	Variance         float64 `json:"variance"` // actual - expected (negative = short)
+}
+
+// VarianceResolution is a stored variance resolution record.
+type VarianceResolution struct {
+	ID             string    `json:"id"`
+	CenterLabel    string    `json:"center_label"`
+	ResolutionType string    `json:"resolution_type"`
+	Amount         float64   `json:"amount"`
+	Notes          string    `json:"notes,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 // ShiftReconciliation is the stored record returned by GET /shifts/{id}/reconciliation.
 type ShiftReconciliation struct {
-	ID                  string          `json:"id"`
-	ShiftID             string          `json:"shift_id"`
-	CashSales           float64         `json:"cash_sales"`
-	MpesaSales          float64         `json:"mpesa_sales"`
-	CardSales           float64         `json:"card_sales"`
-	CreditSales         float64         `json:"credit_sales"`
-	TotalFuelRevenue    float64         `json:"total_fuel_revenue"`
-	ShopCashSales       float64         `json:"shop_cash_sales"`
-	ShopTotalRevenue    float64         `json:"shop_total_revenue"`
-	OpeningCash         float64         `json:"opening_cash"`
-	CashCounted         float64         `json:"cash_counted"`
-	ExpectedCash        float64         `json:"expected_cash"`
-	CashVariance        float64         `json:"cash_variance"`
-	MeterVolumeSold     float64         `json:"meter_volume_sold"`
-	POSVolumeSold       float64         `json:"pos_volume_sold"`
-	MeterVarianceLitres float64         `json:"meter_variance_litres"`
-	TankSummary         json.RawMessage `json:"tank_summary"`
-	Notes               string          `json:"notes,omitempty"`
-	SubmittedBy         string          `json:"submitted_by"`
-	SubmittedAt         time.Time       `json:"submitted_at"`
-	CreatedAt           time.Time       `json:"created_at"`
+	ID                  string                 `json:"id"`
+	ShiftID             string                 `json:"shift_id"`
+	CashSales           float64                `json:"cash_sales"`
+	MpesaSales          float64                `json:"mpesa_sales"`
+	CardSales           float64                `json:"card_sales"`
+	CreditSales         float64                `json:"credit_sales"`
+	TotalFuelRevenue    float64                `json:"total_fuel_revenue"`
+	ShopCashSales       float64                `json:"shop_cash_sales"`
+	ShopTotalRevenue    float64                `json:"shop_total_revenue"`
+	OpeningCash         float64                `json:"opening_cash"`
+	CashCounted         float64                `json:"cash_counted"`
+	ExpectedCash        float64                `json:"expected_cash"`
+	CashVariance        float64                `json:"cash_variance"`
+	MeterVolumeSold     float64                `json:"meter_volume_sold"`
+	POSVolumeSold       float64                `json:"pos_volume_sold"`
+	MeterVarianceLitres float64                `json:"meter_variance_litres"`
+	MpesaVerified       bool                   `json:"mpesa_verified"`
+	CardVerified        bool                   `json:"card_verified"`
+	TankSummary         json.RawMessage        `json:"tank_summary"`
+	Centers             []CenterReconciliation `json:"centers"`
+	Resolutions         []VarianceResolution   `json:"resolutions"`
+	Notes               string                 `json:"notes,omitempty"`
+	SubmittedBy         string                 `json:"submitted_by"`
+	SubmittedAt         time.Time              `json:"submitted_at"`
+	CreatedAt           time.Time              `json:"created_at"`
 }
 
 // MeterReadingItem is one nozzle closing meter entry in ReconcileReq.
@@ -188,15 +236,79 @@ type DipReadingItem struct {
 	VolumeLitres float64 `json:"volume_litres"`
 }
 
+// CenterActualItem is one centre's actual cash, supplied in ReconcileReq.
+type CenterActualItem struct {
+	CenterType string  `json:"center_type"`
+	PumpID     *string `json:"pump_id,omitempty"`
+	ActualCash float64 `json:"actual_cash"`
+}
+
+// VarianceResolutionReq is a resolution for one variance, supplied in ReconcileReq.
+type VarianceResolutionReq struct {
+	CenterType     string  `json:"center_type"`
+	PumpID         *string `json:"pump_id,omitempty"`
+	TankID         *string `json:"tank_id,omitempty"`     // set for tank-source resolutions
+	CenterLabel    string  `json:"center_label"`
+	ResolutionType string  `json:"resolution_type"` // employee_debit|company_writeoff|adjusted|iou|fuel_shrinkage|calibration_error
+	VarianceSource string  `json:"variance_source"` // "cash"|"meter"|"tank"
+	Amount         float64 `json:"amount"`
+	Notes          string  `json:"notes"`
+	AssignedUserID string  `json:"assigned_user_id,omitempty"` // for employee_debit — who owes
+}
+
 // ReconcileReq is the body for POST /shifts/{id}/reconcile.
 type ReconcileReq struct {
-	ClosingCash   float64            `json:"closing_cash"`
-	Notes         string             `json:"notes"`
-	MeterReadings []MeterReadingItem `json:"meter_readings"`
-	DipReadings   []DipReadingItem   `json:"dip_readings"`
+	ClosingCash         float64                 `json:"closing_cash"`
+	Notes               string                  `json:"notes"`
+	MeterReadings       []MeterReadingItem      `json:"meter_readings"`
+	DipReadings         []DipReadingItem        `json:"dip_readings"`
+	CenterActuals       []CenterActualItem      `json:"center_actuals"`
+	VarianceResolutions []VarianceResolutionReq `json:"variance_resolutions"`
+	MpesaVerified       bool                    `json:"mpesa_verified"`
+	CardVerified        bool                    `json:"card_verified"`
 }
 
 var ErrShiftNotOpen = errors.New("shift is not open or does not exist")
+
+// ─── Center Detail ────────────────────────────────────────────────────────────
+
+// CenterDetailItem is one transaction line for the per-center detail report.
+type CenterDetailItem struct {
+	Time          string  `json:"time"`           // RFC3339 timestamp
+	Description   string  `json:"description"`    // nozzle label or product name
+	SubLabel      string  `json:"sub_label"`      // fuel product or category name
+	Quantity      float64 `json:"quantity"`       // litres or unit count
+	UnitPrice     float64 `json:"unit_price"`
+	Total         float64 `json:"total"`
+	PaymentMethod string  `json:"payment_method"`
+	CashierName   string  `json:"cashier_name"`
+}
+
+// CenterDetailResponse is returned by GET /shifts/{id}/center-detail.
+type CenterDetailResponse struct {
+	CenterLabel  string             `json:"center_label"`
+	CenterType   string             `json:"center_type"`
+	PumpID       *string            `json:"pump_id,omitempty"`
+	CashTotal    float64            `json:"cash_total"`
+	TotalRevenue float64            `json:"total_revenue"`
+	Items        []CenterDetailItem `json:"items"`
+}
+
+// ─── Staff Debits ─────────────────────────────────────────────────────────────
+
+// StaffDebitItem is one employee_debit variance resolution, used for the staff balances report.
+type StaffDebitItem struct {
+	ResolutionID  string    `json:"resolution_id"`
+	ShiftID       string    `json:"shift_id"`
+	ShiftOpenedAt time.Time `json:"shift_opened_at"`
+	EmployeeID    string    `json:"employee_id"`
+	EmployeeName  string    `json:"employee_name"`
+	CenterLabel   string    `json:"center_label"`
+	VarianceSource string   `json:"variance_source"`
+	Amount        float64   `json:"amount"`
+	Notes         string    `json:"notes,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+}
 
 // ─── Staff Assignments ────────────────────────────────────────────────────────
 

@@ -338,3 +338,47 @@ UPDATE supplier_invoices
 SET paid_amount = 0, status = 'unpaid', updated_at = NOW()
 WHERE invoice_number = 'INV001v';
 SELECT invoice_number, total_amount, paid_amount, balance_due, status FROM supplier_invoices WHERE invoice_number = 'INV001v';"
+
+==============migration inline sql
+docker exec fuel-erp-postgres psql -U fuel_erp -d fuel_erp -c "
+SET search_path TO tenant_acme;
+ALTER TABLE shift_reconciliations
+    ADD COLUMN IF NOT EXISTS mpesa_verified BOOLEAN NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS card_verified  BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS shift_center_reconciliations (
+    id                 UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    reconciliation_id  UUID          NOT NULL REFERENCES shift_reconciliations(id) ON DELETE CASCADE,
+    center_type        TEXT          NOT NULL,
+    center_label       TEXT          NOT NULL,
+    pump_id            UUID,
+    assigned_user_id   UUID          REFERENCES users(id),
+    assigned_user_name TEXT          NOT NULL DEFAULT '',
+    expected_cash      NUMERIC(12,2) NOT NULL DEFAULT 0,
+    actual_cash        NUMERIC(12,2) NOT NULL DEFAULT 0,
+    variance           NUMERIC(12,2) NOT NULL DEFAULT 0,
+    created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_scr_reconciliation ON shift_center_reconciliations(reconciliation_id);
+CREATE TABLE IF NOT EXISTS shift_variance_resolutions (
+    id                 UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    reconciliation_id  UUID          NOT NULL REFERENCES shift_reconciliations(id) ON DELETE CASCADE,
+    center_recon_id    UUID          REFERENCES shift_center_reconciliations(id),
+    center_label       TEXT          NOT NULL DEFAULT '',
+    resolution_type    TEXT          NOT NULL CHECK (resolution_type IN ('employee_debit','company_writeoff','adjusted','iou')),
+    amount             NUMERIC(12,2) NOT NULL,
+    assigned_user_id   UUID          REFERENCES users(id),
+    resolved_by        UUID          NOT NULL REFERENCES users(id),
+    notes              TEXT,
+    created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_svr_reconciliation ON shift_variance_resolutions(reconciliation_id);
+" 2>&1
+
+==========build linux binary:
+CGO_ENABLED=0 GOOS=linux go build -o fuel-erp-linux ./cmd/api/main.go 2>&1 && echo "Build OK"
+
+===========deploy and restart API container
+docker cp fuel-erp-linux fuel-erp-api:/app/fuel-erp && docker restart fuel-erp-api && echo "Deployed"
+
+==========check the api startup logs
+sleep 2 && docker logs fuel-erp-api --tail 5 2>&1

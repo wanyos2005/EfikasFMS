@@ -430,3 +430,50 @@ func (h *Handler) GetReconciliation(w http.ResponseWriter, r *http.Request) {
 	}
 	response.JSON(w, http.StatusOK, rec)
 }
+
+// GetCenterDetail  GET /shifts/{shiftID}/center-detail?center_type=X[&pump_id=Y]
+func (h *Handler) GetCenterDetail(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	shiftID := chi.URLParam(r, "shiftID")
+	centerType := r.URL.Query().Get("center_type")
+	pumpID := r.URL.Query().Get("pump_id")
+
+	if centerType == "" && pumpID == "" {
+		response.Error(w, http.StatusBadRequest, "center_type or pump_id required")
+		return
+	}
+	if centerType == "" {
+		centerType = "pump"
+	}
+
+	detail, err := h.repo.GetCenterDetail(r.Context(), tenant, shiftID, centerType, pumpID)
+	if err != nil {
+		log.Error().Err(err).Str("shiftID", shiftID).Msg("center detail")
+		response.Error(w, http.StatusInternalServerError, "failed to load center detail")
+		return
+	}
+	response.JSON(w, http.StatusOK, detail)
+}
+
+
+// ListAllStaffDebits  GET /shifts/staff-debits?station_id=X
+func (h *Handler) ListAllStaffDebits(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	stationID := r.URL.Query().Get("station_id")
+	if stationID == "" {
+		// Fall back to station from JWT claims if not supplied
+		claims := middleware.ClaimsFromCtx(r.Context())
+		stationID = claims.StationID
+	}
+	if stationID == "" {
+		response.Error(w, http.StatusBadRequest, "station_id required")
+		return
+	}
+	items, err := h.repo.ListAllStaffDebits(r.Context(), tenant, stationID)
+	if err != nil {
+		log.Error().Err(err).Str("stationID", stationID).Msg("list staff debits")
+		response.Error(w, http.StatusInternalServerError, "failed to load staff debits")
+		return
+	}
+	response.JSON(w, http.StatusOK, items)
+}

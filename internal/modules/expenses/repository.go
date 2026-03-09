@@ -208,25 +208,34 @@ func (r *Repository) CreateExpense(ctx context.Context, tenant string, req Creat
 	}
 
 	var e Expense
-	var shiftIDArg, authorisedByArg interface{}
+	var shiftIDArg, authorisedByArg, employeeIDArg, coaAccountIDArg any
 	if req.ShiftID != "" {
 		shiftIDArg = req.ShiftID
 	}
 	if req.AuthorisedBy != "" {
 		authorisedByArg = req.AuthorisedBy
 	}
+	if req.EmployeeID != "" {
+		employeeIDArg = req.EmployeeID
+	}
+	if req.COAAccountID != "" {
+		coaAccountIDArg = req.COAAccountID
+	}
 
 	err = conn.QueryRow(ctx,
 		`INSERT INTO expenses
-			(station_id, shift_id, category_id, amount, description, receipt_ref, paid_from, recorded_by, authorised_by)
-		 VALUES ($1, $2, $3, $4, $5, NULLIF($6,''), $7, $8, $9)
+			(station_id, shift_id, category_id, amount, description, receipt_ref,
+			 paid_from, recorded_by, authorised_by, employee_id, coa_account_id)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6,''), $7, $8, $9, $10, $11)
 		 RETURNING id, station_id, shift_id, category_id, amount, description,
-		           COALESCE(receipt_ref,''), paid_from, recorded_by, authorised_by, created_at, updated_at`,
+		           COALESCE(receipt_ref,''), paid_from, recorded_by, authorised_by,
+		           employee_id, coa_account_id, created_at, updated_at`,
 		req.StationID, shiftIDArg, req.CategoryID, req.Amount, req.Description,
-		req.ReceiptRef, paidFrom, userID, authorisedByArg,
+		req.ReceiptRef, paidFrom, userID, authorisedByArg, employeeIDArg, coaAccountIDArg,
 	).Scan(
 		&e.ID, &e.StationID, &e.ShiftID, &e.CategoryID, &e.Amount, &e.Description,
-		&e.ReceiptRef, &e.PaidFrom, &e.RecordedBy, &e.AuthorisedBy, &e.CreatedAt, &e.UpdatedAt,
+		&e.ReceiptRef, &e.PaidFrom, &e.RecordedBy, &e.AuthorisedBy,
+		&e.EmployeeID, &e.COAAccountID, &e.CreatedAt, &e.UpdatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert expense: %w", err)
