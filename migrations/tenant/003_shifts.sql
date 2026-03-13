@@ -4,7 +4,8 @@
 CREATE TABLE IF NOT EXISTS shifts (
     id           UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
     station_id   UUID          NOT NULL REFERENCES stations(id),
-    cashier_id   UUID          NOT NULL REFERENCES users(id),
+    shift_date   TIMESTAMPTZ     NOT NULL, 
+    cashier_id   UUID          NOT NULL REFERENCES users(id), //logged in user
     status       TEXT          NOT NULL DEFAULT 'open'
                                CHECK (status IN ('open', 'closed')),
     opened_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
@@ -13,7 +14,9 @@ CREATE TABLE IF NOT EXISTS shifts (
     closing_cash NUMERIC(12,2),
     notes        TEXT,
     created_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
-    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    template_id  UUID          NOT NULL REFERENCES shift_templates(id),   
+    assigned     BOOLEAN      NOT NULL DEFAULT FALSE,
 );
 
 CREATE INDEX IF NOT EXISTS idx_shifts_station ON shifts(station_id);
@@ -26,3 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_shifts_opened  ON shifts(opened_at DESC);
 -- so closed shifts don't block a station from being reopened later.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_station_open
     ON shifts(station_id) WHERE status = 'open';
+
+-- Link a shift to the template it was opened from
+ALTER TABLE shifts
+    ADD COLUMN IF NOT EXISTS template_id UUID REFERENCES shift_templates(id);

@@ -25,10 +25,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_templates_station_name
 CREATE TABLE IF NOT EXISTS shift_pump_assignments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     shift_id    UUID NOT NULL REFERENCES shifts(id) ON DELETE CASCADE,
-    pump_id     UUID NOT NULL REFERENCES pumps(id),
+    centre_id     UUID NOT NULL REFERENCES centres(id),
     cashier_id  UUID NOT NULL REFERENCES users(id),
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE(shift_id, pump_id) -- one cashier per pump per shift
+    UNIQUE(shift_id, centre_id) -- one cashier per pump per shift
 );
 
 CREATE INDEX IF NOT EXISTS idx_spa_shift   ON shift_pump_assignments(shift_id);

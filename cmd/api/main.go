@@ -20,7 +20,7 @@ import (
 	"fuel-erp/internal/modules/coa"
 	"fuel-erp/internal/modules/expenses"
 	"fuel-erp/internal/modules/financials"
-	"fuel-erp/internal/modules/fleet"
+	"fuel-erp/internal/modules/customers"
 	"fuel-erp/internal/modules/notify"
 	"fuel-erp/internal/modules/org"
 	"fuel-erp/internal/modules/pos"
@@ -30,7 +30,7 @@ import (
 	"fuel-erp/internal/modules/reports"
 	"fuel-erp/internal/modules/shifts"
 	"fuel-erp/internal/modules/stock"
-	"fuel-erp/internal/modules/shop"
+	"fuel-erp/internal/modules/catalog"
 	"fuel-erp/internal/modules/suppliers"
 	"fuel-erp/internal/modules/users"
 	rdb "fuel-erp/internal/redis"
@@ -130,8 +130,8 @@ func main() {
 			// Module 1.9 — Notifications & Audit
 			notify.RegisterRoutes(r, pool)
 
-			// Module 2.1 — Fleet Account & Credit Customer Management
-			fleet.RegisterRoutes(r, pool)
+			// Module 2.1 — Customer Accounts & Credit Management
+			customers.RegisterRoutes(r, pool)
 
 			// Module 2.2 — Cash & Expense Management
 			expenses.RegisterRoutes(r, pool)
@@ -145,8 +145,8 @@ func main() {
 			// Module 2.6 — Supplier & Purchase Order Management
 			suppliers.RegisterRoutes(r, pool)
 
-			// Module 3.3 — Non-Fuel Product Catalog & Shop POS
-			shop.RegisterRoutes(r, pool)
+			// Module 3.3 — Product Catalog
+			catalog.RegisterRoutes(r, pool)
 			coa.RegisterRoutes(r, pool)
 		})
 	})

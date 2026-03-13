@@ -36,14 +36,30 @@ CREATE TABLE IF NOT EXISTS stations (
 CREATE INDEX IF NOT EXISTS idx_stations_branch ON stations(branch_id);
 
 -- ─── Pumps ────────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS stores(
+    id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    name          TEXT        NOT NULL,
+    station_id    UUID        NOT NULL REFERENCES stations(id),
+    store_type       TEXT     NOT NULL DEFAULT 'fuel' CHECK (store_type IN ('fuel', 'non_fuel')),
+    is_active     BOOLEAN     NOT NULL DEFAULT true,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+);
+
+-- ─── Pumps ────────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS pumps (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     station_id    UUID        NOT NULL REFERENCES stations(id),
     name          TEXT        NOT NULL,
+    centre_id    UUID        NOT NULL REFERENCES centre(id),
+    store_id      UUID        NOT NULL REFERENCES stores(id),
+    electronic_cash_reading NUMERIC NOT NULL,
+    electronic_meter_reading NUMERIC NOT NULL,
+    manual_meter_reading NUMERIC
     serial_number TEXT,
     is_active     BOOLEAN     NOT NULL DEFAULT true,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 );
 
 CREATE INDEX IF NOT EXISTS idx_pumps_station ON pumps(station_id);
@@ -51,18 +67,18 @@ CREATE INDEX IF NOT EXISTS idx_pumps_station ON pumps(station_id);
 -- ─── Nozzles ──────────────────────────────────────────────────────────────────
 -- source: 'manual' (Phase 1) or 'controller' (Phase 3 hardware integration).
 -- This column is added from day one per the architectural requirement in the stack proposal.
-CREATE TABLE IF NOT EXISTS nozzles (
-    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    pump_id      UUID        NOT NULL REFERENCES pumps(id),
-    label        TEXT        NOT NULL,
-    fuel_product TEXT        NOT NULL CHECK (fuel_product IN ('PMS', 'AGO', 'DPK')),
-    source       TEXT        NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'controller')),
-    is_active    BOOLEAN     NOT NULL DEFAULT true,
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- CREATE TABLE IF NOT EXISTS nozzles (
+--     id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+--     pump_id      UUID        NOT NULL REFERENCES pumps(id),
+--     label        TEXT        NOT NULL,
+--     fuel_product TEXT        NOT NULL CHECK (fuel_product IN ('PMS', 'AGO', 'DPK')),
+--     source       TEXT        NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'controller')),
+--     is_active    BOOLEAN     NOT NULL DEFAULT true,
+--     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+--     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+-- );
 
-CREATE INDEX IF NOT EXISTS idx_nozzles_pump ON nozzles(pump_id);
+-- CREATE INDEX IF NOT EXISTS idx_nozzles_pump ON nozzles(pump_id);
 
 -- ─── Audit Log ────────────────────────────────────────────────────────────────
 -- Immutable. No UPDATE or DELETE is ever issued against this table.
@@ -82,3 +98,27 @@ CREATE TABLE IF NOT EXISTS audit_log (
 CREATE INDEX IF NOT EXISTS idx_audit_actor   ON audit_log(actor_id);
 CREATE INDEX IF NOT EXISTS idx_audit_entity  ON audit_log(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS centre_types (
+    id           UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    station_id   UUID          NOT NULL REFERENCES stations(id),
+    name         TEXT,
+    description  TEXT,
+    is_active     BOOLEAN     NOT NULL DEFAULT true,
+    created_by_id   UUID       NOT NULL REFERENCES users(id), //logged in user
+    created_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    );
+
+
+CREATE TABLE IF NOT EXISTS centres (
+    id           UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    station_id   UUID          NOT NULL REFERENCES stations(id),
+    name         TEXT,
+    description  TEXT,
+    centre_type_id   UUID      NOT NULL REFERENCES centre_types(id),
+    is_active     BOOLEAN     NOT NULL DEFAULT true,
+    created_by_id   UUID       NOT NULL REFERENCES users(id), //logged in user
+    created_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    updated_at   TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    );

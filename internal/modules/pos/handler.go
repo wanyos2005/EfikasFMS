@@ -9,7 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"fuel-erp/internal/middleware"
-	"fuel-erp/internal/modules/fleet"
+	"fuel-erp/internal/modules/customers"
 	"fuel-erp/internal/response"
 )
 
@@ -47,24 +47,18 @@ func (h *Handler) CreateSale(w http.ResponseWriter, r *http.Request) {
 
 	sale, err := h.repo.CreateSale(r.Context(), tenant, claims.UserID, req)
 	if err != nil {
-		if errors.Is(err, fleet.ErrAccountSuspended) {
+		switch {
+		case errors.Is(err, customers.ErrCustomerSuspended):
 			response.Error(w, http.StatusForbidden, err.Error())
-			return
-		}
-		if errors.Is(err, fleet.ErrCreditLimitExceeded) {
+		case errors.Is(err, customers.ErrCreditLimitExceeded),
+			errors.Is(err, customers.ErrVehicleFuelMismatch),
+			errors.Is(err, customers.ErrVehicleTxLimit),
+			errors.Is(err, customers.ErrVehicleDailyLimit):
 			response.Error(w, http.StatusUnprocessableEntity, err.Error())
-			return
+		default:
+			log.Error().Err(err).Str("tenant", tenant).Msg("create sale")
+			response.Error(w, http.StatusInternalServerError, "failed to create sale")
 		}
-		if errors.Is(err, fleet.ErrVehicleFuelMismatch) {
-			response.Error(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		if errors.Is(err, fleet.ErrVehicleTxLimit) {
-			response.Error(w, http.StatusUnprocessableEntity, err.Error())
-			return
-		}
-		log.Error().Err(err).Str("tenant", tenant).Msg("create sale")
-		response.Error(w, http.StatusInternalServerError, "failed to create sale")
 		return
 	}
 	response.JSON(w, http.StatusCreated, sale)
@@ -163,6 +157,125 @@ func (h *Handler) ReprintReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	// Returns the sale data; the client renders the receipt from it
 	response.JSON(w, http.StatusOK, sale)
+}
+
+// ─── Checkout ─────────────────────────────────────────────────────────────────
+
+func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req CheckoutReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.ShiftID == "" || req.CashierID == "" {
+		response.Error(w, http.StatusBadRequest, "shift_id and cashier_id are required")
+		return
+	}
+	if len(req.Items) == 0 {
+		response.Error(w, http.StatusBadRequest, "at least one item is required")
+		return
+	}
+
+	receipt, err := h.repo.Checkout(r.Context(), tenant, claims.UserID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrEmptyCart):
+			response.Error(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, ErrInsufficientStock):
+			response.Error(w, http.StatusUnprocessableEntity, err.Error())
+		case errors.Is(err, customers.ErrCustomerSuspended):
+			response.Error(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, customers.ErrCreditLimitExceeded):
+			response.Error(w, http.StatusUnprocessableEntity, err.Error())
+		default:
+			log.Error().Err(err).Str("tenant", tenant).Msg("checkout")
+			response.Error(w, http.StatusInternalServerError, "checkout failed")
+		}
+		return
+	}
+	response.JSON(w, http.StatusCreated, receipt)
+}
+
+// ─── List receipts ─────────────────────────────────────────────────────────────
+
+func (h *Handler) ListReceipts(w http.ResponseWriter, r *http.Request) {
+	tenant     := middleware.TenantFromCtx(r.Context())
+	shiftID    := r.URL.Query().Get("shift_id")
+	customerID := r.URL.Query().Get("customer_id")
+
+	receipts, err := h.repo.ListReceipts(r.Context(), tenant, shiftID, customerID)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Msg("list receipts")
+		response.Error(w, http.StatusInternalServerError, "failed to list receipts")
+		return
+	}
+	if receipts == nil {
+		receipts = []Receipt{}
+	}
+	response.JSON(w, http.StatusOK, receipts)
+}
+
+// ─── Get receipt ──────────────────────────────────────────────────────────────
+
+func (h *Handler) GetReceipt(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "receiptID")
+
+	rec, err := h.repo.GetReceipt(r.Context(), tenant, id)
+	if err != nil {
+		log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("get receipt")
+		response.Error(w, http.StatusInternalServerError, "failed to get receipt")
+		return
+	}
+	if rec == nil {
+		response.Error(w, http.StatusNotFound, "receipt not found")
+		return
+	}
+	response.JSON(w, http.StatusOK, rec)
+}
+
+// ─── Void receipt ─────────────────────────────────────────────────────────────
+
+func (h *Handler) VoidReceipt(w http.ResponseWriter, r *http.Request) {
+	tenant := middleware.TenantFromCtx(r.Context())
+	id := chi.URLParam(r, "receiptID")
+	claims := middleware.ClaimsFromCtx(r.Context())
+	if claims == nil {
+		response.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req VoidReceiptReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Reason == "" {
+		response.Error(w, http.StatusBadRequest, "reason is required")
+		return
+	}
+
+	rec, err := h.repo.VoidReceipt(r.Context(), tenant, id, claims.UserID, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrReceiptNotFound):
+			response.Error(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, ErrAlreadyVoided):
+			response.Error(w, http.StatusConflict, err.Error())
+		default:
+			log.Error().Err(err).Str("tenant", tenant).Str("id", id).Msg("void receipt")
+			response.Error(w, http.StatusInternalServerError, "failed to void receipt")
+		}
+		return
+	}
+	response.JSON(w, http.StatusOK, rec)
 }
 
 // ─── Drive-off ────────────────────────────────────────────────────────────────
