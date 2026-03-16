@@ -682,6 +682,3 @@ rm -rf c:/systemc/fuelErp/internal/modules/fleet && echo "Removed fleet module"
 
 # final build check after a module removal:
 cd c:/systemc/fuelErp && CGO_ENABLED=0 GOOS=linux go build -o fuel-erp-linux ./cmd/api/main.go 2>&1 && echo "Build OK"# final build check after a module # 
-
-# final build check after a module removal:
-Delete nozzles table as pump is equal to nozzle

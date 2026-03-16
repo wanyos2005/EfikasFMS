@@ -14,12 +14,11 @@ CREATE TABLE IF NOT EXISTS users (
     phone                  TEXT,
     role                   TEXT        NOT NULL CHECK (role IN (
                                'super_admin', 'org_admin', 'branch_manager',
-                               'station_manager', 'cashier', 'auditor'
+                               'station_manager', 'attendant', 'auditor','dealer'
                            )),
+    salary                 NUMERIC
     scope_id               UUID,       -- branch_id (branch_manager) or station_id (station_manager)
-    password_hash          TEXT,
-    pin_hash               TEXT,
-    must_change_credential BOOLEAN     NOT NULL DEFAULT true,
+    
     failed_login_attempts  INTEGER     NOT NULL DEFAULT 0,
     locked_at              TIMESTAMPTZ,
     last_login_at          TIMESTAMPTZ,
@@ -28,9 +27,21 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+
+
 CREATE INDEX IF NOT EXISTS idx_users_email       ON users(email)       WHERE email IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_users_employee_id ON users(employee_id) WHERE employee_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_users_role        ON users(role);
+
+CREATE TABLE IF NOT EXISTS OTP (
+    id                     UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id                 TEXT        UNIQUE,
+    otp                    NUMERIC
+    is_active              BOOLEAN     NOT NULL DEFAULT true,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expired_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 
 -- ─── User ↔ Station assignments ───────────────────────────────────────────────
 -- A cashier/attendant can be assigned to one or more stations.
@@ -71,3 +82,50 @@ CREATE TABLE IF NOT EXISTS role_change_log (
 );
 
 CREATE INDEX IF NOT EXISTS idx_role_change_user ON role_change_log(user_id);
+
+CREATE TABLE IF NOT EXISTS user_transactions (
+    id               UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    attendant_id      UUID          REFERENCES users(id),        -- NULL = walk-in/cash
+
+    
+    shift_id         UUID          REFERENCES shifts(id),
+   
+    entry_type       TEXT          NOT NULL
+                     CHECK (entry_type IN (
+                         'opening_balance', -- initial running balance, can be used during migration, can be debit or credit
+                         'shift_variance_charge',          -- miscellaneous debit- expenses such as cash variances
+                         'shift_variance_payment',         -- payment credits the account  
+                         'salary_advance', -- 
+                         'salary_disbursment'
+                         'statutory_deductions' --these are also deductions,they should be debited
+                         'transaction_reversal' --incase of the other entry_type transactions has been reversed, eg wrong salary advance or shift_variance_charge                      
+                     )),
+    -- ── Audit / cross-reference ───────────────────────────────────────────────
+    -- source_transaction_id: for 'transaction' rows, the  that was consumed.
+
+    source_transaction_id    UUID          REFERENCES user_transactions(id), --is required for entry type transaction_reversal
+    transaction_type TEXT          NOT NULL DEFAULT 'Debit'
+                     CHECK (transaction_type IN ('Debit','Credit')),
+    chart_of_accounts UUID  REFERENCES chart_of_accounts(id)         --eg 
+   
+    payment_method   TEXT          
+                     CHECK (payment_method IN ('cash','mpesa','card','credit','invoice')), --eg how salary was disbursed, how charges are offset, did the user pay by mpesa
+
+       -- Balance snapshots after this entry (0 for non-credit sales)
+    transaction_amount  NUMERIC(12,2) NOT NULL DEFAULT 0,
+    running_balance  NUMERIC(12,2) NOT NULL DEFAULT 0,
+    -- Checkout / void status
+    status           TEXT          NOT NULL DEFAULT 'active'
+                     CHECK (status IN ('completed','void')),
+ 
+
+    -- References & audit
+    receipt_number   TEXT,
+   
+   
+    reference_id     UUID,         -- reversal source, payment_id, etc.
+    reference_type   TEXT,         -- 'reversal' | 'payment' | 'void'
+    notes            TEXT,
+    created_by      UUID          NOT NULL REFERENCES users(id),
+    created_at       TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);

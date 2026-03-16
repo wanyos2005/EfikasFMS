@@ -188,13 +188,13 @@ CREATE TABLE IF NOT EXISTS inventory_ledger (
     --   'writeoff'      → customer_transactions.id (writeoff approval record)
     --   'opening'       → NULL
     shift_id           UUID          REFERENCES shifts(id),
-    reference_id       UUID,
+    reference_id       UUID,--foreign key to different tables
     reference_type     TEXT          CHECK (reference_type IN (
                            'sale_item',            -- sale / void_reversal rows
                            'purchase_header',       -- delivery rows
                            'customer_transaction',  -- adjustment / writeoff rows
                            'manual'                 -- catch-all for edge cases
-                       )),
+                       )), --foreign key to different tables
     notes              TEXT,
     recorded_by        UUID          REFERENCES users(id),
     created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
@@ -237,7 +237,9 @@ CREATE TABLE IF NOT EXISTS sale_items (
     product_id           UUID          NOT NULL REFERENCES products(id),
     -- Attribution (may differ per item when a single receipt spans multiple centres)
     collection_centre_id UUID,                   -- FK to collection_centres(id) added in p1 migration
-    cashier_id           UUID          REFERENCES users(id),
+    attendant_id           UUID          REFERENCES users(id),
+    vehicle_id           UUID          REFERENCES vehicles(id),
+    vehicle_registration TEXT,          --for walking customers
     -- Quantities and pricing
     quantity             NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
     unit_price           NUMERIC(12,2) NOT NULL CHECK (unit_price >= 0),
@@ -256,3 +258,24 @@ CREATE INDEX IF NOT EXISTS idx_sale_items_centre      ON sale_items(collection_c
 
 -- Sequence for shop / sale receipt numbers (separate from fuel receipt_seq)
 CREATE SEQUENCE IF NOT EXISTS shop_receipt_seq START 1;
+
+
+
+CREATE TABLE product_selling_prices (
+    id            UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+    product_id    UUID          NOT NULL REFERENCES products(id),
+    selling_price NUMERIC(12,2) NOT NULL CHECK (selling_price >= 0),
+    vat_rate    NUMERIC(12,2) NOT NULL CHECK (vat_rate >= 0),
+    effective_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+    set_by        UUID          NOT NULL REFERENCES users(id),
+    approved_by   UUID          REFERENCES users(id),
+    is_active        BOOLEAN          NOT NULL DEFAULT TRUE,
+    created_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- At most one active price per product (mirrors fuel_prices intent)
+CREATE UNIQUE INDEX idx_product_selling_prices_active
+    ON product_selling_prices(product_id) WHERE is_active = TRUE;
+
+CREATE INDEX idx_product_selling_prices_product    ON product_selling_prices(product_id);
+CREATE INDEX idx_product_selling_prices_effective  ON product_selling_prices(effective_at DESC);

@@ -2,7 +2,7 @@
 -- This SQL is executed once inside a fresh tenant_<slug> schema when a new
 -- organisation is provisioned. The search_path is already set before execution.
 
--- ─── Branches ────────────────────────────────────────────────────────────────
+-- ─── Branches ──────────────────────────────────────────────────────────────── 
 CREATE TABLE IF NOT EXISTS branches (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     name       TEXT        NOT NULL,
@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS stores(
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     name          TEXT        NOT NULL,
     station_id    UUID        NOT NULL REFERENCES stations(id),
-    store_type       TEXT     NOT NULL DEFAULT 'fuel' CHECK (store_type IN ('fuel', 'non_fuel')),
+    store_type       TEXT     NOT NULL DEFAULT 'fuel' CHECK (store_type IN ('PMS', 'AGO', 'DPK', 'non_fuel')),
+    capacity_litres NUMERIC(12,3), --if store type tank
     is_active     BOOLEAN     NOT NULL DEFAULT true,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),

@@ -21,14 +21,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_templates_station_name
     ON shift_templates(station_id, lower(name)) WHERE is_active;
 
 -- Which cashier operates which pump for a given shift.
--- A pump can have multiple nozzles; the cashier is accountable for all nozzles on their pump.
-CREATE TABLE IF NOT EXISTS shift_pump_assignments (
+CREATE TABLE IF NOT EXISTS shift_assignments (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     shift_id    UUID NOT NULL REFERENCES shifts(id) ON DELETE CASCADE,
     centre_id     UUID NOT NULL REFERENCES centres(id),
-    cashier_id  UUID NOT NULL REFERENCES users(id),
+    attendant_id  UUID NOT NULL REFERENCES users(id),
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(shift_id, centre_id) -- one cashier per pump per shift
+    notes        TEXT,  
 );
 
 CREATE INDEX IF NOT EXISTS idx_spa_shift   ON shift_pump_assignments(shift_id);

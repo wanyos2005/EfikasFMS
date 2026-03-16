@@ -34,9 +34,7 @@ CREATE TABLE IF NOT EXISTS pump_readings (
 CREATE INDEX IF NOT EXISTS idx_readings_pump ON pump_readings(pump_id);
 CREATE INDEX IF NOT EXISTS idx_readings_shift  ON pump_readings(shift_id);
 
--- Exactly one opening and one closing reading allowed per pump per shift.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_readings_pump_shift_type
-    ON pump_readings(pump_id, shift_id, reading_type);
+
 
 -- ─── Pump downtime ────────────────────────────────────────────────────────────
 -- Tracks periods when a pump is offline (breakdown, maintenance, etc.).

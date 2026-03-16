@@ -1,3 +1,24 @@
+
+# final build check after a module removal:
+Delete nozzles table as pump is equal to nozzle
+Pump readings table altered- migration 004
+affected tanks_dips changed tank_id to store_id
+changed cashier_id in shift reconciliation table to attendant id
+020 and 018 can be removed because centre_id
+we can delete 011, reconciliation is now per centre/attendant. So we are supposed to reconcile a specific shift for a specific centre. also, shift reconciliation will be handled by table in migration 017. we have also changed a few expenses tables, refer 010
+
+expenses may include but not limited to generator fuel, maintenance, user/employee salaries, 
+
+we have also updated the users tables, user roles including attendant instead of cashier_id,
+altered the table users, removed chnage password, password and pin hash from users table since we wanna have a email otp login.
+
+deleted migration pricing, aaltered stock and sales_stock_ledger by adding a new table,
+in migration 007, deleted tanks table so stores and migration 001 can handle tanks as stores. Also, altered the tank_dips table
+
+on 010-expenses, i have removed the cash replenishment, petty cash and bank deposits table and left only what we should try and refine to work with
+
+also removed 011 because 017 will handle almost everything related to reconciliation, stock_reconciliation that had:
+
 -- ─── Add cost price to deliveries (nullable — existing rows have no cost) ────
 ALTER TABLE deliveries
     ADD COLUMN IF NOT EXISTS cost_price_per_litre NUMERIC(10,4);
